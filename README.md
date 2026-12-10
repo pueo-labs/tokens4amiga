@@ -6,9 +6,9 @@
 
 ## Why this machine
 
-The A500 deserves a demo that sounds and looks like an Amiga. Let the palette, audio cues, and the physical act of turning a dial do half the writing. The announcer is one instrument in the scene.
+The A500 deserves a music tool that sounds and looks like an Amiga: colorful tracker channels, original samples, a moving playhead, and a quick way to hear what an edit changes.
 
-**First playable experiment:** Weather Band After Midnight. Tune an illustrated radio dial to get a fictional local bulletin; the scene selects valid weather and place facts, while a bounded model varies the announcer's reported wording. Responsiveness and audio transitions matter more than output length.
+**First playable experiment:** **Pattern B.** On a stock A500, audition and edit a short bridge between two original tracker patterns. The model proposes a few rows in a scratch slot; one-key A/B lets you hear what changed, and the source patterns stay intact until you commit. [First-slice plan](https://github.com/pueo-labs/tokens4amiga/issues/1). Weather Band After Midnight is a later idea.
 
 **Baseline:** Start on a stated stock A500/68000/512 KiB configuration. Choose a disk-loaded executable first; account for OS/loader overhead if applicable, frame buffers, audio, stack and loaded weights. Keep RAM expansions, accelerators and later chipset profiles separate.
 
