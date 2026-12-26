@@ -127,3 +127,46 @@ pub fn pack(code: &[u8]) -> Result<Vec<u8>, &'static str> {
     out.extend(1010u32.to_be_bytes());
     Ok(out)
 }
+
+/// Minimize changed cells while keeping each locked bit at its draft value.
+/// Return a one-based first impossible row. Numeric ties prefer the smaller
+/// final mask, then its predecessor, continuing back to the first row.
+pub fn repair<const N: usize>(
+    draft: [u8; N],
+    locked: [u8; N],
+    disabled: [u8; N],
+) -> Result<[u8; N], usize> {
+    // One optimal path per ending mask. Keeping the reversed tie key in an
+    // array makes the reference independent of the 68000 predecessor table.
+    let mut previous = [None; 16];
+    previous[0] = Some((0u32, [0u8; N]));
+    for row in 0..N {
+        let mut next = [None; 16];
+        if (draft[row] | locked[row] | disabled[row]) > 15 {
+            return Err(row + 1);
+        }
+        for mask in 1u8..16 {
+            let difference = draft[row] ^ mask;
+            if mask.count_ones() > 2 || mask & disabled[row] != 0 || difference & locked[row] != 0 {
+                continue;
+            }
+            let best = previous
+                .iter()
+                .enumerate()
+                .filter(|(prior, _)| (mask ^ (*prior as u8)).count_ones() <= 2)
+                .filter_map(|(_, path)| *path)
+                .min();
+            if let Some((cost, mut path)) = best {
+                path[N - 1 - row] = mask;
+                next[usize::from(mask)] = Some((cost + difference.count_ones(), path));
+            }
+        }
+        if next.iter().all(Option::is_none) {
+            return Err(row + 1);
+        }
+        previous = next;
+    }
+    let (_, mut path) = previous.into_iter().flatten().min().unwrap();
+    path.reverse();
+    Ok(path)
+}
