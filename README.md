@@ -34,9 +34,30 @@ Use one character and Return per command. Each digit on screen represents one ro
 
 The row cursor wraps with + and -. A new draft cannot overwrite an existing one. To modify the starter, change the help text in the assembly file and rerun both scripts. The mask and state checks should still pass.
 
+### Preview a minimum-change repair
+
+While viewing B, use 5 through 8 to lock or unlock the current values of lanes 1 through 4, including zeroes. Locked cells resist manual toggles too. F, G, H and I toggle the corresponding OFF bits for this row. OFF restricts only the proposed repair. Changing a constraint clears undo. Committing or discarding the draft clears both masks.
+
+Press R to find the fewest bit flips that leave one or two active lanes per row and at most two bit differences between consecutive rows. These rules apply only to repair. The [68000 search](asm/repair.inc) keeps the cheapest path ending at each of 16 masks. Ties favor the lower final mask, then the lower preceding mask, continuing backward. This is deterministic editing without a model.
+
+| From a fresh launch | Result |
+| --- | --- |
+| N, R | XOR 11111111 shows exactly which cells would flip. Both patterns remain blank. |
+| K, U | K applies all eight flips to B. U undoes them together. |
+| 1, 5, F, R | Lane 1 is locked on and forbidden. The panel shows ! 1 for the earliest impossible row. A and B stay unchanged. |
+| F, R, K, C | Allow lane 1 again, preview, accept into B and explicitly commit A as 11111111. |
+
+C is ignored while a preview or conflict is visible. U dismisses it without consuming the previous undo. Editing or switching views invalidates a preview, so K cannot apply stale changes. X still discards the whole draft.
+
+### Repair experiment
+
+[The frozen cases](tests/fixtures/cases.rs) cover 100 drafts with per-row constraints. [Host tests](tests/repair.rs) enumerate all 65,536 four-row patterns for each prefix to check the Rust optimum, tie order and earliest impossible row. Both CPU loads agree with Rust on the full eight rows. Of 52 solvable cases, nearest-row greedy editing got stuck on five and used extra changes on another 16. All 48 impossible cases reported a conflict.
+
+For each solvable case the replay also enters the same optimum manually, scanning forward from row 1 with + and one command per bit flip. The median was 12.5 commands versus two for R and K. Even excluding movement the median was six flips. Both paths exclude shared setup and final C. These counts measure scripted input, leaving player experience and latency open.
+
 ### What was executed
 
-The local build used Rust 1.99.1 and m68k GNU binutils 2.34. The two linker maps show a 0x324-byte text section. The Hunk is 840 bytes on disk, including 36 bytes of framing. Its 804-byte allocation needs no relocation records. The editor uses 96 bytes of stack locals and saves 44 bytes of registers. Two nested calls add eight bytes in the replay. An actual library implementation will have its own costs.
+The local build used Rust 1.99.1 and m68k GNU binutils 2.34. Both links produced identical 1,456-byte text. The Hunk grew from 840 to 1,492 bytes, including 36 bytes of framing and no relocation records. The 652-byte code increase is separate from the 204 additional bytes of working RAM. Stack locals grew from 96 to 300 bytes, adding 32 cost bytes, 128 predecessors, 16 constraint bytes, eight XOR masks, four bytes for status and alignment, and 16 for the longer panel. Undo reuses the existing buffer. Saved registers take 44 bytes and two nested calls add eight bytes in the replay. An actual library implementation will have its own costs.
 
 The standalone replay crate adds m68000 0.2.3 (MPL-2.0, default features, no transitive crates) to execute instructions without an installed Amiga OS. A std-only state test would miss calling convention, branch and address errors. The main packer and inspector use Rust std alone. Neither Rust nor the emulator enters the Hunk.
 

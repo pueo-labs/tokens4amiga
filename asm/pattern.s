@@ -6,7 +6,15 @@
 .equ CAN_UNDO, 24
 .equ INPUT_BYTE, 25
 .equ DISPLAY, 26
-.equ FRAME_SIZE, 96
+.equ LOCKS, 112
+.equ DISABLED, 120
+.equ CHANGES, 128
+.equ PROPOSAL, 136          | 0 none, 1..8 conflict, 9 ready
+.equ BEST, 137
+.equ END_MASK, 138
+.equ COSTS, 140            | two banks of sixteen bytes
+.equ HISTORY, 172          | eight rows of sixteen predecessors
+.equ FRAME_SIZE, 300
 .equ OPEN_LIBRARY, -552
 .equ CLOSE_LIBRARY, -414
 .equ DOS_INPUT, -54
@@ -50,6 +58,11 @@ discard:
     clr.l PREVIOUS(%a4)
     clr.l PREVIOUS+4(%a4)
     clr.b CAN_UNDO(%a4)
+    clr.b PROPOSAL(%a4)
+    clr.l LOCKS(%a4)
+    clr.l LOCKS+4(%a4)
+    clr.l DISABLED(%a4)
+    clr.l DISABLED+4(%a4)
 
 draw:
     lea DISPLAY(%a4),%a0
@@ -71,6 +84,25 @@ copy_panel:
     bne show_row
     move.b #'B',DISPLAY+29(%a4)
 show_row:
+    lea DISPLAY+lock_text-panel(%a4),%a0
+    lea LOCKS(%a4),%a2
+    bsr print_masks
+    lea DISPLAY+off_text-panel(%a4),%a0
+    lea DISABLED(%a4),%a2
+    bsr print_masks
+    move.b PROPOSAL(%a4),%d0
+    beq cursor
+    cmpi.b #9,%d0
+    beq show_changes
+    addi.b #'0',%d0
+    move.b %d0,DISPLAY+status_text-panel(%a4)
+    bra cursor
+show_changes:
+    lea DISPLAY+change_text-panel(%a4),%a0
+    lea CHANGES(%a4),%a2
+    bsr print_masks
+    move.b #'K',DISPLAY+status_text-panel(%a4)
+cursor:
     move.b %d4,%d0
     addi.b #'1',%d0
     move.b %d0,DISPLAY+36(%a4)
@@ -119,6 +151,8 @@ command:
     blo draw
     cmpi.b #'4',%d0
     bls toggle
+    cmpi.b #'8',%d0
+    bls lock_cell
     andi.b #0xdf,%d0
     cmpi.b #'Q',%d0
     beq finished
@@ -132,9 +166,20 @@ command:
     beq swap_view
     cmpi.b #2,%d5
     bne draw
+    cmpi.b #'R',%d0
+    beq repair
+    cmpi.b #'K',%d0
+    beq accept
+    cmpi.b #'F',%d0
+    blo check_undo
+    cmpi.b #'I',%d0
+    bls limit_cell
+check_undo:
     cmpi.b #'U',%d0
     beq undo
     cmpi.b #'C',%d0
+    bne draw
+    tst.b PROPOSAL(%a4)
     bne draw
     move.l SCRATCH(%a4),ACTIVE(%a4)
     move.l SCRATCH+4(%a4),ACTIVE+4(%a4)
@@ -148,6 +193,7 @@ new_draft:
     moveq #2,%d5
     bra draw
 swap_view:
+    clr.b PROPOSAL(%a4)
     eori.b #3,%d5
     bra draw
 next_row:
@@ -158,22 +204,48 @@ prev_row:
 wrap:
     andi.w #7,%d4
     bra draw
+lock_cell:
+    cmpi.b #2,%d5
+    bne draw
+    subi.b #'5',%d0
+    bchg %d0,LOCKS(%a4,%d4.w)
+    bra constraints
+limit_cell:
+    subi.b #'F',%d0
+    bchg %d0,DISABLED(%a4,%d4.w)
+constraints:
+    clr.b CAN_UNDO(%a4)
+    clr.b PROPOSAL(%a4)
+    bra draw
 toggle:
     cmpi.b #2,%d5
     bne draw
+    clr.b PROPOSAL(%a4)
+    subi.b #'1',%d0
+    btst %d0,LOCKS(%a4,%d4.w)
+    bne draw
+    bsr save_undo
+    bchg %d0,SCRATCH(%a4,%d4.w)
+    bra draw
+save_undo:
     move.l SCRATCH(%a4),PREVIOUS(%a4)
     move.l SCRATCH+4(%a4),PREVIOUS+4(%a4)
     st CAN_UNDO(%a4)
-    subi.b #'1',%d0
-    bchg %d0,SCRATCH(%a4,%d4.w)
-    bra draw
+    rts
 undo:
+    tst.b PROPOSAL(%a4)
+    beq undo_edit
+    clr.b PROPOSAL(%a4)
+    bra draw
+undo_edit:
     tst.b CAN_UNDO(%a4)
     beq draw
     move.l PREVIOUS(%a4),SCRATCH(%a4)
     move.l PREVIOUS+4(%a4),SCRATCH+4(%a4)
     clr.b CAN_UNDO(%a4)
     bra draw
+
+.include "asm/repair.inc"
 
 print_masks:
     moveq #7,%d1
@@ -211,12 +283,21 @@ dos_name:
 hex:
     .ascii "0123456789ABCDEF"
 panel:
-    .ascii "A 00000000  B --------  VIEW A  ROW 1\n> "
+    .ascii "A 00000000  B --------  VIEW A  ROW 1\nLOCK "
+lock_text: .ascii "00000000 OFF "
+off_text: .ascii "00000000 XOR "
+change_text: .ascii "-------- ! "
+status_text: .ascii "-\n> "
 panel_end:
+    .if panel_end-panel > LOCKS-DISPLAY
+    .error "panel would overwrite lock masks"
+    .endif
 help:
     .ascii "PATTERN B    SILENT CHANNEL MASKS\n"
     .ascii "N draft   1-4 toggle lane   +/- row   V compare\n"
     .ascii "U undo    X cancel    C commit B    Q quit\n"
-    .ascii "One key then Return. Each digit is one row in hex.\n"
+    .ascii "5-8 lock lanes   F-I disable lanes for repair\n"
+    .ascii "R preview XOR   K apply   ! digit conflict row\n"
+    .ascii "One key then Return. Hex rows.\n"
 help_end:
     .balign 4,0
