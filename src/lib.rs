@@ -1,0 +1,112 @@
+//! Read-only, single-load-file profile for a PAL OCS A500 with 512 KiB Chip RAM.
+pub const CHIP: u64 = 512 * 1024;
+pub const FILE_LIMIT: u64 = 1024 * 1024;
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Usage {
+    pub code: u64,
+    pub data: u64,
+    pub bss: u64,
+    pub chip_only: u64,
+    pub relocations: u64,
+}
+
+impl Usage {
+    pub fn remaining(&self, reserve: u64) -> Result<u64, &'static str> {
+        [self.code, self.data, self.bss, reserve]
+            .into_iter()
+            .try_fold(CHIP, |free, n| {
+                free.checked_sub(n).ok_or("over 512 KiB Chip RAM budget")
+            })
+    }
+}
+
+struct Words<'a>(&'a [u8]);
+impl Words<'_> {
+    fn next(&mut self) -> Result<u32, &'static str> {
+        let (word, tail) = self
+            .0
+            .split_first_chunk::<4>()
+            .ok_or("truncated longword")?;
+        self.0 = tail;
+        Ok(u32::from_be_bytes(*word))
+    }
+    fn skip(&mut self, words: u32) -> Result<(), &'static str> {
+        let bytes = (words as usize).checked_mul(4).ok_or("size overflow")?;
+        self.0 = self.0.get(bytes..).ok_or("truncated segment")?;
+        Ok(())
+    }
+}
+
+pub fn inspect(bytes: &[u8]) -> Result<Usage, &'static str> {
+    if bytes.len() as u64 > FILE_LIMIT {
+        return Err("file exceeds 1 MiB inspection limit");
+    }
+    let mut input = Words(bytes);
+    if input.next()? != 1011 || input.next()? != 0 {
+        return Err("expected HUNK_HEADER with no resident libraries");
+    }
+    let count = input.next()?;
+    if !(1..=1024).contains(&count) || input.next()? != 0 || input.next()? != count - 1 {
+        return Err("expected 1 to 1024 contiguous hunks starting at zero");
+    }
+    let mut sizes = Vec::with_capacity(count as usize);
+    let mut usage = Usage::default();
+    for _ in 0..count {
+        let raw = input.next()?;
+        let size = u64::from(raw & 0x3fff_ffff) * 4;
+        match raw >> 30 {
+            0 => (),
+            1 => usage.chip_only += size,
+            2 => return Err("requires Fast RAM"),
+            _ => return Err("extended allocation flags unsupported"),
+        }
+        sizes.push(size);
+    }
+    for (index, allocation) in sizes.into_iter().enumerate() {
+        let kind = input.next()?;
+        let longs = input.next()?;
+        let length = u64::from(longs) * 4;
+        if length > allocation {
+            return Err("segment exceeds header allocation");
+        }
+        if index == 0 && (kind != 1001 || length == 0) {
+            return Err("first hunk must contain code");
+        }
+        match kind {
+            1001 => usage.code += allocation,
+            1002 => usage.data += allocation,
+            1003 => usage.bss += allocation,
+            _ => return Err("unsupported segment"),
+        }
+        if kind != 1003 {
+            input.skip(longs)?;
+        }
+        loop {
+            match input.next()? {
+                1010 => break,
+                1004 if kind != 1003 => loop {
+                    let entries = input.next()?;
+                    if entries == 0 {
+                        break;
+                    }
+                    if input.next()? >= count {
+                        return Err("unknown relocation target");
+                    }
+                    for _ in 0..entries {
+                        let offset = u64::from(input.next()?);
+                        if offset % 2 != 0 || offset + 4 > length {
+                            return Err("invalid relocation offset");
+                        }
+                        usage.relocations += 1;
+                    }
+                },
+                _ => return Err("expected RELOC32 or END"),
+            }
+        }
+    }
+    if !input.0.is_empty() {
+        return Err("trailing bytes");
+    }
+    Ok(usage)
+}
