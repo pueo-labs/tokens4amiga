@@ -2,7 +2,47 @@
 
 68000 assembly language model and agent experiments for Amiga, with a Rust host toolkit.
 
-**Status: Rust host memory inspector.** No native executable, model, benchmark, or physical hardware pass is claimed. This is independent homebrew, not affiliated with or endorsed by the hardware makers. Platform names describe compatibility.
+**Status: silent Pattern B editor and Hunk inspector.** Native 68000 instructions edit four channel masks across eight rows. A Rust interpreter replays the packed program with simulated Shell calls. A real operating-system boot, Paula playback, inference and physical hardware remain unverified. This is independent homebrew, not affiliated with or endorsed by the hardware makers.
+
+## Build the first Pattern B editor
+
+Use a POSIX shell, Rust with rustfmt and Clippy, GNU binutils for the 68000 (Ubuntu package binutils-m68k-linux-gnu), cmp and sha256sum. Start at the repository root. No system media is needed for the CPU replay.
+
+~~~sh
+cargo fetch --locked --manifest-path replay/Cargo.toml
+# Offline after acquisition
+sh assemble.sh
+sh verify.sh
+cargo fmt --manifest-path replay/Cargo.toml --check
+cargo clippy --manifest-path replay/Cargo.toml --all-targets --frozen -- -D warnings
+~~~
+
+The first script assembles [pattern.s](asm/pattern.s) for the original 68000, links at two addresses and compares the raw text. The second script wraps the code with the Rust packer, inspects the resulting target/PatternB file, prints its digest and runs the [CPU replay](replay/src/main.rs). No binary is published.
+
+### Edit without touching the active pattern
+
+Use one character and Return per command. Each digit on screen represents one row. Lanes 1, 2, 3 and 4 have bit values 1, 2, 4 and 8. For example, 5 enables lanes 1 and 3. There are no samples or note data yet.
+
+| Keys in order | What to look for |
+| --- | --- |
+| N, 1, +, 4 | N copies active A into scratch B. The display reads A 00000000 and B 18000000. |
+| V, C | View A. The commit request has no effect here. |
+| V, U | Back in B, undo the last edit. B reads 10000000. |
+| X, C | Cancel the draft. A stale commit does nothing. |
+| N, 2, C | Only an explicit C while viewing B replaces A. The row cursor stayed on row 2, so A reads 02000000. |
+| Q | Return to the Shell. No pattern is persisted. |
+
+The row cursor wraps with + and -. A new draft cannot overwrite an existing one. To modify the starter, change the help text in the assembly file and rerun both scripts. The mask and state checks should still pass.
+
+### What was executed
+
+The local build used Rust 1.99.1 and m68k GNU binutils 2.34. The two linker maps show a 0x324-byte text section. The Hunk is 840 bytes on disk, including 36 bytes of framing. Its 804-byte allocation needs no relocation records. The editor uses 96 bytes of stack locals and saves 44 bytes of registers. Two nested calls add eight bytes in the replay. An actual library implementation will have its own costs.
+
+The standalone replay crate adds m68000 0.2.3 (MPL-2.0, default features, no transitive crates) to execute instructions without an installed Amiga OS. A std-only state test would miss calling convention, branch and address errors. The main packer and inspector use Rust std alone. Neither Rust nor the emulator enters the Hunk.
+
+- **CPU evidence.** The replay loads the Hunk code at $4000 and $34000 in 512 KiB of synthetic RAM. It simulates only the Exec OpenLibrary and CloseLibrary calls and DOS Input, Output, Read and Write. The 68000 code owns command parsing, all state changes and panel formatting. The Rust reference compares panels after each command, including every editable cell, invalid lines, cancellation and undo. Additional checks cover EOF, short writes, failed input and library cleanup. Each replay has a fixed instruction limit.
+- **Manual verification still needed.** With your own authorized system media, start a PAL OCS A500 profile with 512 KiB Chip RAM and no expansion in [WinUAE](https://www.winuae.net/). Mount the local build directory as a readable volume, make sure PatternB is executable, then run it from an AmigaDOS Shell. Repeat the table above. Record OS and emulator versions, loader costs and the transcript. This is a CLI program without a Workbench startup handler.
+- **Packing boundary.** The pack command accepts a nonempty, even-length flat code file up to 512 KiB with its entry first. It pads the last longword and writes a single HUNK_CODE to stdout. Only use trusted, position-independent inputs. The two-base check is a regression check, not proof of arbitrary code safety. Never run the test harness on an untrusted executable.
 
 ## Preflight a disk-loaded build
 
@@ -25,7 +65,7 @@ Use a stripped [Amiga Hunk load file](https://amiga-dev.wikidot.com/file-format%
 
 The tool reads at most 1 MiB plus one byte, validates record lengths and relocation targets and offsets, and never applies relocations or executes input. Malformed or unsupported layouts and budgets over 512 KiB return nonzero. Passing does not establish executable safety or compatibility.
 
-Next for [issue 1](https://github.com/pueo-labs/tokens4amiga/issues/1) are checking the estimate against a real linker map, measuring a disk boot with user-supplied media, and recording live editor and Paula costs before sizing the integer bench.
+Next for [issue 1](https://github.com/pueo-labs/tokens4amiga/issues/1) are measuring a disk boot with user-supplied media, and recording live editor and Paula costs before sizing the integer bench.
 
 ## Why this machine
 
@@ -46,7 +86,7 @@ The A500 deserves a music tool that sounds and looks like an Amiga: colorful tra
 
 ## This platform’s Rust tools
 
-Rust inspects the executable memory budget. Planned tools pack a disk image with owned assets and run emulator replays. Choose a 68000 assembler and UAE-family emulator after verifying boot configuration and whether user-supplied system media is needed. Never bundle Kickstart or Workbench.
+Rust packs a position-independent Hunk, inspects its memory budget and checks a CPU replay. A disk image with owned assets and a full-system replay remain planned. Verify the emulator and boot configuration with user-supplied system media. Never bundle Kickstart or Workbench.
 
 ## Build order
 

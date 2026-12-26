@@ -1,0 +1,9 @@
+[package]
+name = "pattern-replay"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+m68000 = "0.2.3"
+a500 = { path = ".." }

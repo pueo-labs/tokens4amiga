@@ -16,3 +16,15 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --frozen -- -D warnings
       - run: cargo test --frozen
+      - name: Acquire 68000 tools and the locked interpreter
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils-m68k-linux-gnu
+          m68k-linux-gnu-as --version
+          cargo fetch --manifest-path replay/Cargo.toml --locked
+      - name: Link, pack and replay the Shell editor
+        run: |
+          cargo fmt --manifest-path replay/Cargo.toml --check
+          cargo clippy --manifest-path replay/Cargo.toml --frozen --all-targets -- -D warnings
+          sh assemble.sh
+          sh verify.sh

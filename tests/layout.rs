@@ -86,6 +86,36 @@ fn cli_enforces_budget() {
     );
     assert!(!run("524288").status.success());
     assert!(!run("-1").status.success());
+    let pack = || {
+        Command::new(env!("CARGO_BIN_EXE_a500"))
+            .arg("pack")
+            .arg(&path)
+            .output()
+            .unwrap()
+    };
+    fs::write(&path, [0x4e, 0x75]).unwrap();
+    let packed = pack();
+    assert!(packed.status.success());
+    assert_eq!(packed.stdout, a500::pack(&[0x4e, 0x75]).unwrap());
+    fs::write(&path, [0xff]).unwrap();
+    let invalid = pack();
+    assert!(!invalid.status.success() && invalid.stdout.is_empty());
     fs::remove_file(path).unwrap();
     fs::remove_dir(tmp).unwrap();
+}
+
+#[test]
+fn pack_round_trips_a_word_aligned_entry() {
+    for size in [0, 1, 3, CHIP as usize + 2] {
+        assert!(a500::pack(&vec![0; size]).is_err());
+    }
+    let bytes = a500::pack(&[0x4e, 0x75]).unwrap();
+    assert_eq!(&bytes[32..], &[0x4e, 0x75, 0, 0, 0, 0, 3, 0xf2]);
+    assert_eq!(inspect(&bytes).unwrap().code, 4);
+    assert_eq!(
+        inspect(&a500::pack(&vec![0; CHIP as usize]).unwrap())
+            .unwrap()
+            .remaining(0),
+        Ok(0)
+    );
 }

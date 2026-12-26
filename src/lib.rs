@@ -110,3 +110,20 @@ pub fn inspect(bytes: &[u8]) -> Result<Usage, &'static str> {
     }
     Ok(usage)
 }
+
+/// Single position-independent 68000 code hunk with no overlay or relocations.
+/// The caller must supply linked bytes with the entry point first.
+pub fn pack(code: &[u8]) -> Result<Vec<u8>, &'static str> {
+    if code.is_empty() || !code.len().is_multiple_of(2) || code.len() as u64 > CHIP {
+        return Err("expected an even, nonzero code size up to 512 KiB");
+    }
+    let longs = code.len().div_ceil(4) as u32;
+    let mut out = Vec::with_capacity(36 + longs as usize * 4);
+    for word in [1011, 0, 1, 0, 0, longs, 1001, longs] {
+        out.extend(word.to_be_bytes());
+    }
+    out.extend(code);
+    out.resize(32 + longs as usize * 4, 0);
+    out.extend(1010u32.to_be_bytes());
+    Ok(out)
+}

@@ -1,10 +1,28 @@
 use a500::{FILE_LIMIT, inspect};
-use std::{env, fs::File, io::Read, process::ExitCode};
+use std::{
+    env,
+    fs::File,
+    io::{self, Read, Write},
+    process::ExitCode,
+};
 
 fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if let [cmd, path] = args.as_slice()
+        && cmd == "pack"
+    {
+        let mut code = Vec::new();
+        File::open(path)
+            .and_then(|f| f.take(a500::CHIP + 1).read_to_end(&mut code))
+            .map_err(|e| e.to_string())?;
+        let bytes = a500::pack(&code)?;
+        return io::stdout()
+            .lock()
+            .write_all(&bytes)
+            .map_err(|e| e.to_string());
+    }
     let [cmd, path, reserve] = args.as_slice() else {
-        return Err("usage: a500 inspect PATH RESERVE_BYTES".into());
+        return Err("usage: a500 inspect PATH RESERVE_BYTES | a500 pack CODE > PROGRAM".into());
     };
     if cmd != "inspect" {
         return Err("expected inspect".into());
