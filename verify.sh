@@ -10,4 +10,9 @@ cargo run --frozen --quiet -- inspect target/WeatherBand 218624
 cargo run --frozen --quiet -- weather target/WeatherBand
 sha256sum target/WeatherBand
 
+cargo run --frozen --quiet -- pack target/harbor.bin > target/HarborSurvey
+cargo run --frozen --quiet -- inspect target/HarborSurvey 216448
+cargo run --frozen --quiet -- harbor target/HarborSurvey
+sha256sum target/HarborSurvey
+
 cargo run --manifest-path replay/Cargo.toml --release --frozen
