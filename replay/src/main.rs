@@ -3,6 +3,8 @@
 use m68000::{M68000, cpu_details::Mc68000};
 use std::{fs, io::Read};
 
+mod weather;
+
 const EXEC: u32 = 0x1000;
 const DOS: u32 = 0x2000;
 const OPEN: u32 = EXEC - 552;
@@ -339,6 +341,7 @@ fn main() {
     ));
     repair_panel(code);
     println!("PASS: two load addresses, all cells, A/B, undo, cancel, commit and I/O errors");
+    weather::verify();
 }
 
 fn replay_keys(code: &[u8], commands: &[u8]) {

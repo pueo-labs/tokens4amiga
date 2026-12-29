@@ -1,4 +1,6 @@
 //! Read-only, single-load-file profile for a PAL OCS A500 with 512 KiB Chip RAM.
+pub mod weather;
+
 pub const CHIP: u64 = 512 * 1024;
 pub const FILE_LIMIT: u64 = 1024 * 1024;
 
