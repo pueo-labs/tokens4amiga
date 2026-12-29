@@ -18,3 +18,12 @@ done
 cmp target/weather-4000.bin target/weather-34000.bin
 cp target/weather-4000.bin target/weather.bin
 wc -c target/weather.bin
+
+m68k-linux-gnu-as -m68000 --fatal-warnings -o target/harbor.o asm/harbor.s
+for base in 4000 34000; do
+    m68k-linux-gnu-ld -Ttext=0x$base -Map=target/harbor-$base.map -o target/harbor-$base.elf target/harbor.o
+    m68k-linux-gnu-objcopy -O binary -j .text target/harbor-$base.elf target/harbor-$base.bin
+done
+cmp target/harbor-4000.bin target/harbor-34000.bin
+cp target/harbor-4000.bin target/harbor.bin
+wc -c target/harbor.bin

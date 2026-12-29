@@ -48,9 +48,36 @@ fn run() -> Result<(), String> {
         print!("{}", a500::weather::format_comparison_report(&rows));
         return Ok(());
     }
+    if let Some(cmd) = args.first()
+        && cmd == "harbor"
+    {
+        let code_bytes = match args.as_slice() {
+            [_] => a500::harbor::REFERENCE_CODE_HUNK_BYTES,
+            [_, path] => {
+                let mut bytes = Vec::new();
+                File::open(path)
+                    .and_then(|f| f.take(FILE_LIMIT + 1).read_to_end(&mut bytes))
+                    .map_err(|e| e.to_string())?;
+                let usage = inspect(&bytes)?;
+                let rows = a500::harbor::compare_survey_modes(usage.code + usage.data + usage.bss);
+                for row in &rows[..3] {
+                    row.check_with_hunk(&usage)?;
+                }
+                print!("{}", a500::harbor::format_survey_report(&rows));
+                return Ok(());
+            }
+            _ => return Err("usage: a500 harbor [HUNK_PATH]".into()),
+        };
+        let rows = a500::harbor::compare_survey_modes(code_bytes);
+        for row in &rows[..3] {
+            row.headroom()?;
+        }
+        print!("{}", a500::harbor::format_survey_report(&rows));
+        return Ok(());
+    }
     let [cmd, path, reserve] = args.as_slice() else {
         return Err(
-            "usage: a500 inspect PATH RESERVE_BYTES | a500 pack CODE > PROGRAM | a500 weather [HUNK_PATH]"
+            "usage: a500 inspect PATH RESERVE_BYTES | a500 pack CODE > PROGRAM | a500 weather [HUNK_PATH] | a500 harbor [HUNK_PATH]"
                 .into(),
         );
     };
