@@ -4,4 +4,10 @@ set -eu
 cargo run --frozen --quiet -- pack target/pattern-0.bin > target/PatternB
 cargo run --frozen --quiet -- inspect target/PatternB 131072
 sha256sum target/PatternB
+
+cargo run --frozen --quiet -- pack target/weather.bin > target/WeatherBand
+cargo run --frozen --quiet -- inspect target/WeatherBand 218624
+cargo run --frozen --quiet -- weather target/WeatherBand
+sha256sum target/WeatherBand
+
 cargo run --manifest-path replay/Cargo.toml --release --frozen
