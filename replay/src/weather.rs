@@ -353,8 +353,37 @@ pub fn verify() {
         Err("over 512 KiB Chip RAM budget")
     );
 
+    // 7. Live m68000-replayed WeatherBand Hunk + OCS shadow cross-check against
+    //    committed host-only CRT monitor diorama SVGs (#5).
+    let live_hunk_sha = a500::diorama::sha256_hex(&hunk);
+    assert_eq!(
+        live_hunk_sha,
+        a500::diorama::WEATHER_BAND_HUNK_SHA256,
+        "WeatherBand Hunk SHA-256 drifted from showcase binding"
+    );
+    let live_showcase = execute(code, 0x4000, b"r\nc\na\na\na\nq\n", Fault::None);
+    let ref_shadow = a500::diorama::canonical_showcase_machine().ocs_shadow();
+    assert_eq!(
+        live_showcase.final_ocs_shadow,
+        ref_shadow.to_be_bytes(),
+        "live m68000 OCS shadow diverged from host diorama reference"
+    );
+    let live_pixels = a500::diorama::render_radio_dial_frame(&ref_shadow);
+    for view in [
+        a500::diorama::DioramaView::Native,
+        a500::diorama::DioramaView::Left,
+        a500::diorama::DioramaView::Fixed,
+        a500::diorama::DioramaView::Right,
+    ] {
+        let svg_path = format!("docs/showcase/{}", view.file_name());
+        let svg =
+            fs::read_to_string(&svg_path).unwrap_or_else(|e| panic!("missing {svg_path}: {e}"));
+        a500::diorama::verify_svg_readback(&svg, &live_pixels, view, &live_hunk_sha)
+            .unwrap_or_else(|e| panic!("{svg_path} failed live m68000 readback: {e}"));
+    }
+
     println!(
-        "PASS: WeatherBand ({} B code, {} B Hunk) at $4000/$34000, OCS shadow table, cadence invariance, cancel/weather invalidation, I/O faults, and 3 planted-fault negative controls",
+        "PASS: WeatherBand ({} B code, {} B Hunk) at $4000/$34000, OCS shadow table, cadence invariance, cancel/weather invalidation, I/O faults, 3 planted-fault negative controls, and 4 host monitor diorama SVGs",
         usage.code,
         hunk.len()
     );
