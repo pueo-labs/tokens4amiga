@@ -5,6 +5,7 @@ use std::{fs, io::Read};
 
 mod harbor;
 mod lowwater;
+mod mixdown;
 mod weather;
 
 const EXEC: u32 = 0x1000;
@@ -346,6 +347,7 @@ fn main() {
     weather::verify();
     harbor::verify();
     lowwater::verify();
+    mixdown::verify();
 }
 
 fn replay_keys(code: &[u8], commands: &[u8]) {

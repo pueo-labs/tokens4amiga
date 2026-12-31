@@ -2,6 +2,7 @@
 pub mod diorama;
 pub mod harbor;
 pub mod lowwater;
+pub mod mixdown;
 pub mod weather;
 
 pub const CHIP: u64 = 512 * 1024;
