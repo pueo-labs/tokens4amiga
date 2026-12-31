@@ -4,6 +4,7 @@ use m68000::{M68000, cpu_details::Mc68000};
 use std::{fs, io::Read};
 
 mod harbor;
+mod lowwater;
 mod weather;
 
 const EXEC: u32 = 0x1000;
@@ -344,6 +345,7 @@ fn main() {
     println!("PASS: two load addresses, all cells, A/B, undo, cancel, commit and I/O errors");
     weather::verify();
     harbor::verify();
+    lowwater::verify();
 }
 
 fn replay_keys(code: &[u8], commands: &[u8]) {

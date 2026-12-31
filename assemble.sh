@@ -27,3 +27,12 @@ done
 cmp target/harbor-4000.bin target/harbor-34000.bin
 cp target/harbor-4000.bin target/harbor.bin
 wc -c target/harbor.bin
+
+m68k-linux-gnu-as -m68000 --fatal-warnings -o target/lowwater.o asm/lowwater.s
+for base in 4000 34000; do
+    m68k-linux-gnu-ld -Ttext=0x$base -Map=target/lowwater-$base.map -o target/lowwater-$base.elf target/lowwater.o
+    m68k-linux-gnu-objcopy -O binary -j .text target/lowwater-$base.elf target/lowwater-$base.bin
+done
+cmp target/lowwater-4000.bin target/lowwater-34000.bin
+cp target/lowwater-4000.bin target/lowwater.bin
+wc -c target/lowwater.bin
