@@ -15,4 +15,9 @@ cargo run --frozen --quiet -- inspect target/HarborSurvey 216448
 cargo run --frozen --quiet -- harbor target/HarborSurvey
 sha256sum target/HarborSurvey
 
+cargo run --frozen --quiet -- pack target/lowwater.bin > target/LowWater
+cargo run --frozen --quiet -- inspect target/LowWater 232448
+cargo run --frozen --quiet -- lowwater target/LowWater
+sha256sum target/LowWater
+
 cargo run --manifest-path replay/Cargo.toml --release --frozen

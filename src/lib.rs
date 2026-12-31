@@ -1,6 +1,7 @@
 //! Read-only, single-load-file profile for a PAL OCS A500 with 512 KiB Chip RAM.
 pub mod diorama;
 pub mod harbor;
+pub mod lowwater;
 pub mod weather;
 
 pub const CHIP: u64 = 512 * 1024;
