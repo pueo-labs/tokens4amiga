@@ -36,3 +36,12 @@ done
 cmp target/lowwater-4000.bin target/lowwater-34000.bin
 cp target/lowwater-4000.bin target/lowwater.bin
 wc -c target/lowwater.bin
+
+m68k-linux-gnu-as -m68000 --fatal-warnings -o target/mixdown.o asm/mixdown.s
+for base in 4000 34000; do
+    m68k-linux-gnu-ld -Ttext=0x$base -Map=target/mixdown-$base.map -o target/mixdown-$base.elf target/mixdown.o
+    m68k-linux-gnu-objcopy -O binary -j .text target/mixdown-$base.elf target/mixdown-$base.bin
+done
+cmp target/mixdown-4000.bin target/mixdown-34000.bin
+cp target/mixdown-4000.bin target/mixdown.bin
+wc -c target/mixdown.bin

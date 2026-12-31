@@ -20,4 +20,9 @@ cargo run --frozen --quiet -- inspect target/LowWater 232448
 cargo run --frozen --quiet -- lowwater target/LowWater
 sha256sum target/LowWater
 
+cargo run --frozen --quiet -- pack target/mixdown.bin > target/AfterHours
+cargo run --frozen --quiet -- inspect target/AfterHours 250368
+cargo run --frozen --quiet -- mixdown target/AfterHours
+sha256sum target/AfterHours
+
 cargo run --manifest-path replay/Cargo.toml --release --frozen
