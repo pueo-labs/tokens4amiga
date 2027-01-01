@@ -3,6 +3,9 @@ pub mod diorama;
 pub mod harbor;
 pub mod lowwater;
 pub mod mixdown;
+#[cfg(target_os = "linux")]
+pub mod retro;
+pub mod studio;
 pub mod weather;
 
 pub const CHIP: u64 = 512 * 1024;

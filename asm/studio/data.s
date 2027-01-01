@@ -1,0 +1,121 @@
+| Tables, then everything that is only space.
+    .balign 2
+scene_palette: .incbin "target/patternb/palette.bin"
+deep_palette: .incbin "target/patternb/deep.bin"
+sky_colours: .incbin "target/patternb/sky.bin"
+water_colours: .incbin "target/patternb/water.bin"
+logo_colours: .incbin "target/patternb/logo.bin"
+sine: .incbin "target/patternb/sine.bin"
+title_steps: .incbin "target/patternb/steps.bin"
+periods:
+    .word 856,808,762,720,678,640,604,570,538,508,480,453
+    .word 428,404,381,360,339,320,302,285,269,254,240,226
+    .word 214,202,190,180,170,160,151,143,135,127,120,113
+font: .incbin "target/patternb/font.bin"
+    .balign 4
+
+.bss
+    .balign 4
+bss_start:
+frame_hook: .space 4
+fault_note: .space 12
+frame_count: .space 2
+worst_line: .space 2
+head_cylinder: .space 2
+drive_running: .space 1
+cop_low: .space 1
+scene_logo: .space 1
+loading: .space 1
+bank_bound: .space 1
+lanterns_on: .space 1
+mouse_buttons: .space 1
+mouse_hit: .space 1
+key_head: .space 1
+key_tail: .space 1
+wave_head: .space 1
+wave_phase: .space 1
+    .balign 2
+load_count: .space 2
+fade_level: .space 2
+scene_water: .space 2
+horizon_line: .space 2
+lantern_range: .space 2
+mirror_limit: .space 2
+span_shown: .space 2
+mouse_last: .space 2
+mouse_x: .space 2
+mouse_y: .space 2
+loudness: .space 2
+| player
+trigger_mask: .space 2
+voice_mask: .space 2
+song_tempo: .space 2
+song_place: .space 2
+play_row: .space 2
+start_row: .space 2
+row_count: .space 2
+jam_channel: .space 2
+voice_step: .space 1
+playing: .space 1
+tick: .space 1
+song_speed: .space 1
+play_pattern: .space 1
+pattern_break: .space 1
+fresh_start: .space 1
+song_ended: .space 1
+play_once: .space 1
+place_step: .space 1
+place_list: .space 3
+switch_wanted: .space 1
+switch_to: .space 1
+switch_count: .space 1
+jam_note: .space 1
+jam_instrument: .space 1
+    .balign 4
+channels: .space C_SIZE*4
+instruments: .space I_SIZE*16
+lantern_state: .space 16
+sprite_table: .space 32
+wave_ring: .space 128
+key_ring: .space 32
+key_down: .space 128
+fade_table: .space 17*16
+    .balign 4
+fade_list: .space 6*400
+ripple_slots: .space 4*84
+silence: .space 4
+null_sprite: .space 8
+pointer_sprite: .space 4+11*4+4
+lantern_sprites: .space LANTERN_BYTES*4
+title_list: .space 6000
+mfm_buffer: .space MFM_WORDS*2
+verify_buffer: .space 5632
+
+| The song as it sits on disk: a header, then patterns.
+.equ H_MAGIC, 0
+.equ H_SUM, 4
+.equ H_SERIAL, 8
+.equ H_TEMPO, 12
+.equ H_SPEED, 14
+.equ H_LENGTH, 16
+.equ H_PATTERNS, 18
+.equ H_TITLE, 20
+.equ H_KEPT, 40                 | one byte a pattern: 1 = a kept bridge
+.equ H_ORDER, 128
+.equ SONG_PATTERNS, 26
+song_file:
+song_header: .space 1024
+patterns: .space PATTERN_BYTES*28
+.equ song_order, song_header+H_ORDER
+.equ song_length, song_header+H_LENGTH
+    .balign 4
+| The scene as it sits on disk.
+scene_art: .space SCENE_BYTES
+.equ span_bridged, scene_art+SPAN_BRIDGED
+.equ span_plain, scene_art+SPAN_PLAIN
+.equ logo_image, scene_art+LOGO_IMAGE
+.equ logo_plain, scene_art+LOGO_PLAIN
+sample_bank: .space BANK_BYTES
+    .balign 4
+bss_end:
+.equ stack_top, 0x1000
