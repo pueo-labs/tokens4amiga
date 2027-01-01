@@ -62,11 +62,16 @@ cop_begin:
 1:  move.l (a0)+,d3
     bsr cop_pointer
     dbra d4,1b
+    CMOVE COLOR,0x0000
     CMOVE DIWSTRT,0x2c81
     CMOVE DIWSTOP,0x2cc1
     CMOVE BPLCON2,0x0024
     CMOVE 0x106,0x0000          | AGA machines: plain palette bank
     CMOVE 0x1fc,0x0000          | AGA machines: plain fetch mode
+    CMOVE COLOR+36,0x0210       | pointer edge
+    CMOVE COLOR+38,0x0fff       | pointer and the amber lantern's core
+    CMOVE COLOR+46,0x0ffe
+    CMOVE COLOR+54,0x0ffe
     rts
 
 | The harbour. d6 = first display line, d5 = first art row, a3 = water steps.
@@ -181,6 +186,10 @@ cop_gap:
     rts
 
 cop_end:
+    move.w #256,d0
+    moveq #7,d1
+    bsr cop_wait
+    CMOVE COLOR,0x0000
     move.l #0xfffffffe,(a1)+
     move.l #0xfffffffe,(a1)+
     clr.l (a2)+
@@ -273,7 +282,12 @@ ripple_water:
     add.w d0,d1
     andi.w #127,d1
     move.b (a0,d1.w),d2         | how loud it was when this wave set out
-    addq.w #5,d2
+    addq.w #4,d2
+    move.w d5,d1                | small waves far away, larger at your feet
+    lsr.w #1,d1
+    addi.w #14,d1
+    mulu d1,d2
+    lsr.w #6,d2
     swap d6
     move.b (a1,d6.w),d3
     ext.w d3
@@ -371,20 +385,29 @@ blit_clear:
 .equ LANTERN_BYTES, 4+LANTERN_H*4+4+MIRROR_H*4+4
 
 sprites_init:
+    | Sprite pairs share three colours, so each pair holds two lantern colours and a common
+    | bright core: odd voices light plane one, even voices plane two.
     lea lantern_sprites,a1
-    moveq #3,d1
+    moveq #0,d1
 1:  addq.l #4,a1
     lea lantern_image,a0
-    moveq #LANTERN_H-1,d0
-2:  move.l (a0)+,(a1)+
-    dbra d0,2b
-    addq.l #4,a1
-    lea lantern_mirror,a0
-    moveq #MIRROR_H-1,d0
-3:  move.l (a0)+,(a1)+
-    dbra d0,3b
+    moveq #LANTERN_H+MIRROR_H-1,d0
+2:  movem.w (a0)+,d2-d3         | body, core
+    btst #0,d1
+    bne 23f
+    move.w d2,(a1)+
+    move.w d3,(a1)+
+    bra 24f
+23: move.w d3,(a1)+
+    move.w d2,(a1)+
+24: cmpi.w #MIRROR_H,d0
+    bne 25f
+    addq.l #4,a1                | control words of the reflection
+25: dbra d0,2b
     clr.l (a1)+
-    dbra d1,1b
+    addq.w #1,d1
+    cmpi.w #4,d1
+    bne 1b
     lea pointer_sprite+4,a1
     lea pointer_image,a0
     moveq #10,d0
@@ -493,36 +516,34 @@ move_lanterns:
     addq.w #1,d7
     cmpi.w #4,d7
     bne 1b
-    | Lantern colours go straight to the registers: four pairs, four voices.
+    | Colours go straight to the registers. Voice 1 shares its pair with the pointer.
     lea lantern_state,a2
     lea lantern_colours,a0
-    lea COLOR+34(a5),a1
+    lea lantern_slots(pc),a1
     moveq #3,d7
 6:  moveq #0,d0
     move.b 2(a2),d0
-    mulu #6,d0
-    move.l (a0,d0.w),(a1)
-    move.w 4(a0,d0.w),4(a1)
-    lea 24(a0),a0
+    add.w d0,d0
+    move.w (a1)+,d1
+    move.w (a0,d0.w),(a5,d1.w)
+    addq.l #8,a0
     addq.l #4,a2
-    addq.l #8,a1
     dbra d7,6b
     rts
+lantern_slots: .word COLOR+34, COLOR+44, COLOR+50, COLOR+52
 
-lantern_image:                  | two words a line: bit planes one and two
-    .word 0x0180,0x0000, 0x0240,0x0180, 0x0ff0,0x07e0, 0x1ff8,0x0ff0, 0x3e7c,0x1ff8
-    .word 0x3c3c,0x1ff8, 0x3c3c,0x1ff8, 0x3c3c,0x1ff8, 0x3e7c,0x1ff8, 0x1ff8,0x0ff0
-    .word 0x0ff0,0x07e0, 0x0240,0x0180, 0x0180,0x0000
+lantern_image:                  | body and core, one word each a line
+    .word 0x0180,0x0000, 0x03c0,0x0000, 0x0ff0,0x0000, 0x1ff8,0x0000, 0x3ffc,0x0180
+    .word 0x0ff0,0x03c0, 0x3ffc,0x03c0, 0x0ff0,0x03c0, 0x3ffc,0x0180, 0x1ff8,0x0000
+    .word 0x0ff0,0x0000, 0x03c0,0x0000, 0x0180,0x0000
 lantern_mirror:
-    .word 0x07e0,0x0000, 0x0ff0,0x0000, 0x0000,0x0000, 0x1ff8,0x0000, 0x0000,0x0000
+    .word 0x07e0,0x0000, 0x0ff0,0x0000, 0x0000,0x0000, 0x1ff8,0x0180, 0x0000,0x0000
     .word 0x0ff0,0x0000, 0x03c0,0x0000
 pointer_image:
     .word 0x8000,0x8000, 0xc000,0xc000, 0xa000,0xe000, 0x9000,0xf000, 0x8800,0xf800
     .word 0x8400,0xfc00, 0x8200,0xfe00, 0x8e00,0xfe00, 0xb800,0xf800, 0xcc00,0xcc00
     .word 0x0c00,0x0c00
-| amber, rose, cyan, green. Four brightnesses of glow, body, core.
+| amber, rose, cyan, green, each at four levels
 lantern_colours:
-    .word 0x630,0xb72,0xfd8, 0x840,0xd83,0xfea, 0xa51,0xfa4,0xffc, 0xd72,0xfc6,0xfff
-    .word 0x524,0xa36,0xf9b, 0x635,0xc48,0xfac, 0x847,0xf5a,0xfce, 0xa59,0xf7b,0xfff
-    .word 0x045,0x178,0x8de, 0x056,0x29a,0x9ef, 0x278,0x3bd,0xbff, 0x49a,0x6df,0xfff
-    .word 0x143,0x276,0x9e9, 0x254,0x398,0xafa, 0x376,0x4b9,0xcfc, 0x598,0x6dc,0xfff
+    .word 0xa60,0xc80,0xea2,0xfd6, 0xa35,0xc47,0xf6a,0xfac
+    .word 0x178,0x29b,0x4ce,0x9ff, 0x364,0x586,0x7c9,0xbfc

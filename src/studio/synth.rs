@@ -392,7 +392,7 @@ pub fn bank() -> Vec<Instrument> {
         held("PLUCK", Role::Lead, 44, pluck(), 1.0),
         held("STRINGS", Role::Lead, 40, strings(), 1.0),
         once("GLASS BELL", Role::Lead, 40, bell(), 1.0),
-        once("SEA SWELL", Role::Lead, 34, swell(), 1.0),
+        once("SEA SWELL", Role::Drum, 34, swell(), 1.0),
     ]
 }
 

@@ -1,4 +1,4 @@
-| Loading, title and the performance: one harbour, three uses.
+| Loading, title, the desk and the performance: one evening from start to end.
 
 studio_main:
     | The picture comes first so the wait has something to look at.
@@ -6,76 +6,114 @@ studio_main:
     move.w #SCENE_TRACKS,d1
     lea scene_art,a0
     bsr tracks_read
+    tst.w d0
     bne read_trouble
-    bsr build_title
+    bsr build_harbour
     moveq #0,d0
     bsr fade_scene
     lea title_list,a0
     bsr cop_show
-    move.l #title_frame,frame_hook
+    move.l #ripple_water,frame_hook
     st loading
     move.w #BANK_TRACK,d0
     move.w #BANK_TRACKS,d1
     lea sample_bank,a0
     bsr tracks_read
+    tst.w d0
     bne read_trouble
-    moveq #0,d0
-    bsr load_factory
+    move.w #FACTORY_TRACK,d0
+    bsr fetch_song
+    tst.w d0
     bne read_trouble
+    bsr adopt_song
+    bsr read_memory
+    bsr drive_off
     sf loading
-1:  bsr frame_sync
-    cmpi.w #16,fade_level
-    bcc 2f
-    move.w fade_level,d0
-    addq.w #1,d0
+    addq.w #1,memory_nights
+    move.w #1,sound
+    move.w #KEYS_SOUND,sound
+    move.w #1,octave
+    move.w #3,edit_voice
+    bsr fade_up
+    bsr title_words
+    st in_title
+    moveq #PLAY_SONG,d0
+    moveq #0,d1
+    bsr play_start
+title_wait:
+    bsr frame_sync
+    bsr get_key
+    move.w d0,d2
+    bsr take_clicks
+    tst.w d0
+    bne to_desk
+    tst.w d2
+    bmi title_wait
+    cmpi.w #0x59,d2
+    bne to_desk
+    bsr play_stop
+    sf in_title
+    bsr perform
+    bra to_desk
+
+to_desk:
+    sf in_title
+    sf play_once
+    bsr fade_down
+    bsr desk_open
+    bsr build_desk
+    moveq #0,d0
     bsr fade_scene
-    bra 1b
-2:  bsr start_song
-3:  bsr frame_sync
-    bra 3b
+    bsr sprites_desk
+    bsr span_for_song
+    bsr draw_panel
+    bsr draw_cursor
+    lea desk_list,a0
+    bsr cop_show
+    move.l #desk_frame,frame_hook
+    bsr fade_up
+    clr.w worst_line
+    sf leave_desk
+1:  bsr desk_step
+    tst.b leave_desk
+    beq 1b
+    bsr fade_down
+    clr.l frame_hook
+    bsr sprites_title
+    bsr perform_scene
+    bsr perform
+    bra to_desk
+
+key_perform:
+    cmpi.b #KEEPER_WORKING,keeper_state
+    beq keeper_cancel
+    st leave_desk
+    rts
+
+.equ KEYS_SOUND, 7
 
 read_trouble:
+    lea title_list,a0
     move.w #0x0840,CUSTOM+COLOR
     bra read_trouble
 
-| d0 = factory song 0 or 1
-load_factory:
-    mulu #SONG_TRACKS,d0
-    addi.w #FACTORY_TRACK,d0
-    move.w #SONG_TRACKS,d1
-    lea song_file,a0
-    bsr tracks_read
-    bne 9f
-    bsr bind_instruments
-    moveq #0,d0
-9:  rts
-
-| The bank stores offsets. Turn them into addresses once.
-bind_instruments:
-    tst.b bank_bound
-    bne 9f
-    st bank_bound
-    lea sample_bank,a0
-    lea instruments,a1
-    moveq #INSTRUMENTS-1,d0
-1:  move.l (a0)+,d1
-    addi.l #sample_bank,d1
-    move.l d1,(a1)+
-    moveq #4,d2
-2:  move.l (a0)+,(a1)+
-    dbra d2,2b
-    dbra d0,1b
-9:  rts
-
-start_song:
-    clr.w song_place
-    move.b song_order,play_pattern
-    move.w song_header+H_TEMPO,d0
-    bsr set_tempo
-    move.b song_header+H_SPEED+1,song_speed
-    moveq #PLAY_SONG,d0
-    moveq #0,d1
-    bra play_start
+fade_up:
+    bsr frame_sync
+    move.w fade_level,d0
+    cmpi.w #16,d0
+    bcc 1f
+    addq.w #1,d0
+    bsr fade_scene
+    bra fade_up
+1:  rts
+fade_down:
+    bsr frame_sync
+    move.w fade_level,d0
+    beq 1f
+    subq.w #1,d0
+    bsr fade_scene
+    bra fade_down
+1:  rts
 
 | Called by tracks_read after each track. The dusk comes up as the disk turns.
 load_progress:
@@ -90,27 +128,37 @@ load_progress:
     movem.l (sp)+,d0-d3/a0-a3
 9:  rts
 
-title_frame:
-    bra ripple_water
-
-build_title:
+sprites_title:
     move.w #150,horizon_line
     move.w #96,lantern_range
     move.w #66,mirror_limit
     move.w #84,scene_water
     st scene_logo
-    st lanterns_on
+sprites_common:
     lea sprite_table,a0
     move.l #lantern_sprites,4(a0)
     move.l #lantern_sprites+LANTERN_BYTES,8(a0)
     move.l #lantern_sprites+LANTERN_BYTES*2,16(a0)
-    move.l #lantern_sprites+LANTERN_BYTES*3,24(a0)
+    move.l #lantern_sprites+LANTERN_BYTES*3,20(a0)
+    st lanterns_on
+    rts
+sprites_desk:
+    move.w #36,horizon_line
+    move.w #18,lantern_range
+    move.w #7,mirror_limit
+    bra sprites_common
+
+build_harbour:
+    bsr sprites_title
     lea logo_image,a0
-    move.l #LOGO_OFFSET,d0
-    moveq #LOGO_BYTES/2,d1
-    moveq #LOGO_H,d2
-    bsr blit_block
+    bsr blit_logo
     lea title_list,a1
+    bra build_scene_list
+perform_scene:
+    lea logo_plain,a0
+    bsr blit_logo
+    lea title_list,a1
+build_scene_list:
     bsr cop_begin
     moveq #0,d6
     moveq #0,d5
@@ -119,4 +167,167 @@ build_title:
     move.w #234,d0
     bsr cop_gap
     CMOVE COLOR,0x0001
+    move.l #title_text,d3
+    move.w #BPL1PT,d2
+    bsr cop_pointer
+    CMOVE BPL1MOD,0
+    move.w #236,d0
+    moveq #7,d1
+    bsr cop_wait
+    CMOVE BPLCON0,0x9200
+    CMOVE COLOR+2,0x0fca
+    move.w #246,d0
+    bsr cop_wait
+    CMOVE COLOR+2,0x089c
     bra cop_end
+
+blit_logo:
+    move.l #LOGO_OFFSET,d0
+    moveq #LOGO_BYTES/2,d1
+    moveq #LOGO_H,d2
+    bsr blit_block
+    bra blit_wait
+
+| a0 = first line, a1 = second line, both centred by their own spaces.
+harbour_words:
+    move.l a1,-(sp)
+    lea title_text,a1
+    moveq #0,d1
+    moveq #0,d0
+    moveq #80,d3
+    bsr print_pad
+    movea.l (sp)+,a0
+    lea title_text,a1
+    moveq #10,d1
+    moveq #0,d0
+    moveq #80,d3
+    bra print_pad
+
+title_words:
+    lea w_title,a0
+    lea w_title2,a1
+    bra harbour_words
+
+| ---- The performance ----
+| The desk goes dark and the song plays once from first place to last over the water.
+| If a bridge was kept, the two banks are joined.
+perform:
+    sf song_ended
+    bset #5,tonight
+    clr.w song_place
+    move.w #-1,shown_place
+    move.b song_order,play_pattern
+    bsr keeper_reset
+    bsr span_for_song
+    bsr perform_scene
+    lea title_list,a0
+    bsr cop_show
+    move.l #ripple_water,frame_hook
+    bsr fade_up
+    st play_once
+    moveq #PLAY_SONG,d0
+    moveq #0,d1
+    bsr play_start
+1:  bsr frame_sync
+    move.w song_place,d0
+    cmp.w shown_place,d0
+    beq 2f
+    move.w d0,shown_place
+    bsr place_card
+2:  tst.b playing
+    beq 3f
+    bsr get_key
+    cmpi.w #0x45,d0
+    beq 5f
+    cmpi.w #0x40,d0
+    beq 5f
+    bsr take_clicks
+    tst.w d0
+    beq 1b
+    | stopped early: no card, straight back
+5:  bsr play_stop
+    sf play_once
+    bra fade_down
+3:  bsr last_card
+    clr.b key_tail
+    move.b key_head,key_tail
+    bsr take_clicks
+    lea memory_nights,a0
+4:  bsr frame_sync
+    bsr get_key
+    tst.w d0
+    bpl 6f
+    bsr take_clicks
+    tst.w d0
+    beq 4b
+6:  sf play_once
+    clr.w song_place
+    move.b song_order,play_pattern
+    bra fade_down
+
+| While it plays: the title, where we are, and whose bridge this is.
+place_card:
+    bsr line_start
+    moveq #24,d1
+    lea t_space+1,a0
+    bsr add_padded
+    lea song_header+H_TITLE,a0
+    moveq #20,d1
+    bsr add_title
+    lea w_part,a0
+    bsr add_text
+    move.w song_place,d0
+    addq.w #1,d0
+    bsr add_two
+    lea t_of,a0
+    bsr add_text
+    move.w song_length,d0
+    bsr add_two
+    clr.b (a2)+
+    lea w_blank,a1
+    lea song_header+H_KEPT,a0
+    moveq #0,d0
+    move.b play_pattern,d0
+    tst.b (a0,d0.w)
+    beq 1f
+    lea w_bridge,a1
+1:  lea line_buffer,a0
+    bra harbour_words
+
+last_card:
+    bsr line_start
+    moveq #15,d1
+    lea t_space+1,a0
+    bsr add_padded
+    lea w_end,a0
+    bsr add_text
+    move.w memory_nights,d0
+    bsr add_number
+    lea w_notes,a0
+    bsr add_text
+    move.w notes_written,d0
+    bsr add_number
+    lea w_kept,a0
+    bsr add_text
+    moveq #0,d0                 | bridges in this song
+    lea song_header+H_KEPT,a0
+    moveq #SONG_PATTERNS-1,d1
+1:  tst.b (a0)+
+    beq 2f
+    addq.w #1,d0
+2:  dbra d1,1b
+    bsr add_number
+    clr.b (a2)+
+    lea w_end2,a1
+    lea line_buffer,a0
+    bra harbour_words
+w_title: .asciz "            SPACE  OPEN THE DESK            F10  HEAR THE SONG THROUGH"
+w_title2: .asciz "      FOUR VOICES, TWO SONGS, ONE FLOPPY. YOUR BRIDGE GOES BETWEEN THE BANKS."
+w_blank: .asciz " "
+w_bridge: .asciz "                     THIS IS THE BRIDGE YOU KEPT"
+w_part: .asciz "  PART "
+w_end: .asciz "GOOD NIGHT.   NIGHT "
+w_notes: .asciz "   CELLS WRITTEN "
+w_kept: .asciz "   BRIDGES STANDING "
+w_end2: .asciz "              SPACE GOES BACK TO THE DESK. F6 SAVES WHAT YOU MADE."
+    .balign 2

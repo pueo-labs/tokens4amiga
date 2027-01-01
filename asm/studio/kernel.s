@@ -35,6 +35,7 @@ take_machine:
     move.b #0xff,CIAB_PRB
     move.b #0x88,CIAA_ICR       | keyboard byte ready
     move.w #-1,head_cylinder
+    move.w #0x8240,DMACON(a5)   | the blitter works before there is a picture
     move.w #0xc028,INTENA(a5)   | frame and keyboard
     move.w #0x2000,sr
     rts
@@ -89,8 +90,9 @@ frame_interrupt:
     movea.l d0,a0
     jsr (a0)
 1:  | how far down the screen did that take?
-    move.w VHPOSR(a5),d0
-    lsr.w #8,d0
+    move.l VPOSR(a5),d0
+    lsr.l #8,d0
+    andi.w #0x1ff,d0
     cmp.w worst_line,d0
     bls 2f
     move.w d0,worst_line
@@ -206,5 +208,12 @@ take_clicks:
 .include "asm/studio/disk.s"
 .include "asm/studio/play.s"
 .include "asm/studio/video.s"
+.include "asm/studio/text.s"
+.include "asm/studio/view.s"
+.include "asm/studio/editor.s"
+.include "asm/studio/panels.s"
+.include "asm/studio/keeper.s"
+.include "asm/studio/store.s"
 .include "asm/studio/title.s"
+.include "asm/studio/words.s"
 .include "asm/studio/data.s"
