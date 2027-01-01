@@ -966,7 +966,10 @@ fn bad_song() -> Step {
     image[first_song() + 2000] ^= 1;
     std::fs::write(&path, image).map_err(|e| Fault::Fail(e.to_string()))?;
     let mut d = Desk::boot("bad-song", &path, Power::Bench, &[])?;
-    d.until("the message", TITLE_LIMIT, |d| d.byte("trouble") == 0xff)?;
+    // memory is dirty until the program clears it, so one byte alone proves nothing
+    d.until("the message", TITLE_LIMIT, |d| {
+        d.long("frame_hook") == d.at("ripple_water") as u32 && d.byte("trouble") == 0xff
+    })?;
     d.m.run(20);
     ensure(d.byte("in_title") == 0, "it went on to the title")?;
     d.picture("message")?;
