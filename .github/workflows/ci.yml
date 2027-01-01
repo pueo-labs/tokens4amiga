@@ -31,3 +31,7 @@ jobs:
           cargo clippy --manifest-path replay/Cargo.toml --frozen --all-targets -- -D warnings
           sh assemble.sh
           sh verify.sh
+      - name: Build the bootable Pattern B disk and check it
+        run: |
+          cargo run --frozen --quiet --bin patternb -- build
+          cargo run --frozen --quiet --bin patternb -- inspect target/patternb/PatternB.adf

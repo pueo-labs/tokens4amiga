@@ -1,6 +1,7 @@
 | The desk: keys, mouse, cells, panels. Everything a hand does goes through here.
-.equ DRAFT, 26
-.equ BACKUP, 27
+| Pattern 26 is only the tail of the song file; the keeper works beyond it.
+.equ DRAFT, 27
+.equ BACKUP, 28
 .equ UNDO_SLOTS, 64
 
 .equ PANEL_KEEPER, 0
@@ -37,7 +38,10 @@ refresh_all:
 | The pattern in view: what is playing, or what is being edited.
 sync_view:
     move.b play_pattern,d0
-    cmp.b view_pattern,d0
+    cmpi.b #KEEPER_WORKING,keeper_state
+    bne 2f
+    moveq #DRAFT,d0             | watch the draft being written while A plays on
+2:  cmp.b view_pattern,d0
     beq 1f
     move.b d0,view_pattern
     bsr redraw_pattern
@@ -110,7 +114,7 @@ draw_status:
     cmpi.b #DRAFT,play_pattern
     bne 1f
     lea t_draft_name,a0
-    moveq #11,d1
+    moveq #19,d1
     bsr add_padded
     bra 2f
 1:  lea t_place,a0
@@ -122,11 +126,12 @@ draw_status:
     bsr add_text
     move.w song_length,d0
     bsr add_two
-2:  lea t_pattern,a0
+    lea t_pattern,a0
     bsr add_text
     moveq #0,d0
     move.b play_pattern,d0
     bsr add_two
+2:
     lea t_row,a0
     bsr add_text
     move.w edit_row,d0
@@ -186,9 +191,11 @@ draw_heads:
     tst.b C_MUTE(a1,d0.l)
     bne 2f
     bsr voice_role
-    lea t_voice,a0
-    subq.w #1,d0
-    bmi 2f
+    tst.w d0
+    bne 11f
+    move.w d7,d0                | resting here: the usual seat
+    addq.w #1,d0
+11: subq.w #1,d0
     lea t_drums,a0
     beq 2f
     lea t_bass,a0
@@ -280,6 +287,10 @@ desk_keys:
 
 desk_key:
     move.w d0,d7
+    cmpi.w #0x44,d7
+    beq 0f
+    sf sure_of                  | any other key withdraws a half-given yes
+0:
     tst.b renaming
     bne rename_key
     | function keys work from anywhere
@@ -338,7 +349,6 @@ key_nothing:
     rts
 
 key_song:
-    bset #0,tonight
     move.w song_place,d0
     lea song_order,a0
     move.b (a0,d0.w),play_pattern
@@ -348,7 +358,6 @@ key_song:
     bsr play_start
     bra after_transport
 key_loop:
-    bset #0,tonight
     moveq #PLAY_LOOP,d0
     moveq #0,d1
     bsr play_start
@@ -356,7 +365,6 @@ key_loop:
 key_space:
     tst.b playing
     bne 1f
-    bset #0,tonight
     moveq #PLAY_LOOP,d0         | carry on from the cursor
     move.w edit_row,d1
     cmpi.b #DRAFT,play_pattern
@@ -543,7 +551,7 @@ remember_cell:
     bcc 1f
     addq.w #1,undo_count
 1:  sf can_unkeep               | a later edit closes the door on un-keeping
-    bset #1,tonight
+    st unsaved
     addq.w #1,notes_written
     movem.l (sp)+,d0-d1/a1
     rts
@@ -552,6 +560,10 @@ undo_edit:
     tst.w undo_count
     beq 1f
     subq.w #1,undo_count
+    tst.w notes_written
+    beq 2f
+    subq.w #1,notes_written
+2:
     subq.w #1,undo_head
     andi.w #UNDO_SLOTS-1,undo_head
     move.w undo_head,d0
@@ -566,11 +578,59 @@ undo_edit:
 1:  lea m_no_undo,a0
     bra say
 
+| Before a change too big for the ring: keep the whole pattern in play.
+remember_all:
+    movem.l d0-d1/a0-a1,-(sp)
+    clr.w undo_count
+    clr.w undo_head
+    moveq #0,d0
+    move.b play_pattern,d0
+    move.b d0,large_undo
+    addq.b #1,large_undo
+    bsr pattern_cells
+    lea large_cells,a1
+    bsr copy_cells
+    sf can_unkeep
+    st unsaved
+    movem.l (sp)+,d0-d1/a0-a1
+    rts
+undo_all:
+    moveq #0,d0
+    move.b large_undo,d0
+    sf large_undo
+    subq.w #1,d0
+    bsr pattern_cells
+    movea.l a0,a1
+    lea large_cells,a0
+    bsr copy_cells
+    bsr redraw_pattern
+    lea m_undone,a0
+    bra say
+copy_cells:                     | a0 to a1, one pattern
+    move.w #PATTERN_BYTES/4-1,d0
+1:  move.l (a0)+,(a1)+
+    dbra d0,1b
+    rts
+
+| Is the hand allowed to write? Not into a draft the keeper is still writing.
+may_write:                      | Z clear when it may not
+    cmpi.b #KEEPER_WORKING,keeper_state
+    bne 1f
+    lea n_busy,a0
+    bsr say
+    moveq #1,d0
+    rts
+1:  moveq #0,d0
+    rts
+
 forget_edits:
+    sf large_undo
     clr.w undo_count
     clr.w undo_head
     rts
 
+no_write:
+    rts
 mark_row:
     move.w edit_row,d0
     lea row_dirty,a0
@@ -588,6 +648,8 @@ after_cell:
 1:  rts
 
 key_delete:
+    bsr may_write
+    bne no_write
     bsr cursor_cell
     bsr remember_cell
     tst.w edit_field
@@ -602,6 +664,8 @@ key_delete:
     bra after_cell
 
 key_backspace:
+    bsr may_write
+    bne no_write
     tst.b playing
     bne 9f
     move.w edit_row,d0
@@ -630,19 +694,25 @@ type_note:                      | d0 = note: sound it, and write it if the desk 
     beq 1f
     tst.b armed
     beq 9f
-1:  bsr cursor_cell
+1:  bsr may_write
+    bne no_write
+    bsr cursor_cell
     bsr remember_cell
     move.b d6,(a0)
     move.b sound+1,1(a0)
     bra after_cell
 9:  rts
 type_off:
+    bsr may_write
+    bne no_write
     bsr cursor_cell
     bsr remember_cell
     move.b #NOTE_OFF,(a0)
     clr.b 1(a0)
     bra after_cell
 type_digit:
+    bsr may_write
+    bne no_write
     lea hex_keys,a0
     moveq #15,d0
 1:  cmp.b (a0,d0.w),d7
@@ -721,6 +791,8 @@ toggle_mute:                    | d0 = voice
 undo_any:
     tst.w undo_count
     bne undo_edit
+    tst.b large_undo
+    bne undo_all
     bra keeper_undo
 
 copy_voice:
@@ -742,12 +814,15 @@ voice_top:
     adda.w d0,a0
     rts
 paste_voice:
+    bsr may_write
+    bne no_write
     tst.b clip_full
     beq 9f
     bsr voice_top
+    bsr remember_all
     lea clip_voice,a1
     moveq #ROWS-1,d3
-1:  bsr remember_cell
+1:
     move.l (a1)+,(a0)
     lea 16(a0),a0
     dbra d3,1b
@@ -759,6 +834,7 @@ paste_voice:
 | ---- Song title ----
 start_rename:
     st renaming
+    st unsaved
     clr.w rename_at
     lea song_header+H_TITLE,a0
     moveq #19,d0

@@ -56,7 +56,6 @@ adjust_keeper:
 keeper_ask:
     cmpi.b #KEEPER_WORKING,keeper_state
     beq keeper_cancel
-    bset #2,tonight
     cmpi.b #KEEPER_OFFER,keeper_state
     bne 1f
     addq.b #1,keeper_context+K_TAKE
@@ -66,7 +65,14 @@ keeper_ask:
 1:  cmpi.b #DRAFT,play_pattern
     beq 2f
     move.w song_place,keeper_place
-2:  move.w keeper_place,d0
+2:  sf can_unkeep
+    move.w keeper_place,d0      | places may have gone since the last take
+    cmp.w song_length,d0
+    bcs 21f
+    move.w song_length,d0
+    subq.w #1,d0
+    move.w d0,keeper_place
+21:  move.w keeper_place,d0
     lea song_order,a0
     move.b (a0,d0.w),draft_source
     addq.w #1,d0
@@ -139,7 +145,13 @@ keeper_keep:
     moveq #DRAFT,d1
     bsr copy_pattern
     move.w d0,-(sp)
-    move.w keeper_place,song_place
+    move.w keeper_place,d1
+    cmp.w song_length,d1
+    bcs 1f
+    move.w song_length,d1
+    subq.w #1,d1
+    move.w d1,keeper_place
+1:  move.w d1,song_place
     bsr insert_pattern
     move.w (sp)+,d1
     tst.w d0
@@ -148,7 +160,6 @@ keeper_keep:
     move.b #1,(a0,d1.w)
     clr.b keeper_state
     st can_unkeep
-    bset #3,tonight
     moveq #1,d1
     bsr learn
     addq.w #1,memory_kept
@@ -167,6 +178,10 @@ keeper_undo:
     move.w d0,song_place
     bsr remove_place
     subq.b #1,song_header+H_PATTERNS+1
+    moveq #0,d0
+    move.b song_header+H_PATTERNS+1,d0
+    lea song_header+H_KEPT,a0
+    clr.b (a0,d0.w)
     move.b #KEEPER_OFFER,keeper_state
     move.w keeper_place,d0
     bsr go_to_place
@@ -277,6 +292,7 @@ keeper_step:
     cmpi.w #T_BACK,d7
     beq 4f
     addq.b #1,K_STEP(a4)        | mending does not use up the plan
+    clr.b K_MENDED(a4)          | and each new step may be mended afresh
 4:  move.b d7,K_LAST(a4)
     | a flourish you keep letting go
     lea flourish(pc),a0
@@ -325,6 +341,9 @@ keeper_step:
     bls 8f
     moveq #9,d0
 8:  bsr show_span
+    lea n_needless,a0
+    tst.w cells_written
+    beq log_tool
     suba.l a0,a0
     bra log_tool
 refuse:
@@ -1370,6 +1389,8 @@ tw12: .asciz "MEND\tTUNE STEPPED OFF THE BASS WHERE THEY RUBBED"
 tw13: .asciz "STEP BACK\tTHAT DID NOT HELP, SO IT IS GONE"
 tw14: .asciz "HALF TIME\tA'S FIRST TWO BARS OF DRUMS OVER FOUR"
 n_cells: .asciz "  CELLS: "
+n_busy: .asciz "THE KEEPER HAS THE PEN. ESC STOPS IT."
+n_needless: .asciz "LOOKED, AND NOTHING NEEDED CHANGING."
 n_held: .asciz "YOU HOLD THAT VOICE. LEFT ALONE."
 n_unliked: .asciz "YOU LET THAT GO BEFORE. LEFT OUT."
 n_unknown: .asciz "THE KEEPER LOST ITS PLACE. NOTHING CHANGED."

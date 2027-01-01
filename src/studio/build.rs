@@ -41,19 +41,36 @@ fn climb(lines: usize, rows: usize) -> Vec<u8> {
 
 /// Run one line of the 68000 toolchain, from the path or from the container image.
 pub fn toolchain() -> Result<Vec<String>, String> {
-    if Command::new("m68k-linux-gnu-as").arg("--version").output().is_ok() {
+    if Command::new("m68k-linux-gnu-as")
+        .arg("--version")
+        .output()
+        .is_ok()
+    {
         return Ok(Vec::new());
     }
     let image = std::env::var("PATTERNB_TOOLS").unwrap_or_else(|_| "tokens4-m68k".into());
     let here = std::env::current_dir().map_err(|e| e.to_string())?;
-    let found = Command::new("podman").args(["image", "exists", &image]).status();
+    let found = Command::new("podman")
+        .args(["image", "exists", &image])
+        .status();
     if !found.is_ok_and(|s| s.success()) {
         return Err("needs m68k-linux-gnu binutils, or a podman image named tokens4-m68k".into());
     }
     let mount = format!("{}:/work:Z", here.display());
-    Ok(["podman", "run", "--rm", "--network", "none", "-v", &mount, "-w", "/work", &image]
-        .map(String::from)
-        .to_vec())
+    Ok([
+        "podman",
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "-v",
+        &mount,
+        "-w",
+        "/work",
+        &image,
+    ]
+    .map(String::from)
+    .to_vec())
 }
 
 fn assemble(prefix: &[String], name: &str, base: usize) -> Result<(Vec<u8>, String), String> {
@@ -61,22 +78,41 @@ fn assemble(prefix: &[String], name: &str, base: usize) -> Result<(Vec<u8>, Stri
         let mut all = prefix.to_vec();
         all.push(format!("m68k-linux-gnu-{tool}"));
         all.extend(args.iter().map(|a| (*a).to_owned()));
-        let out = Command::new(&all[0]).args(&all[1..]).output().map_err(|e| e.to_string())?;
+        let out = Command::new(&all[0])
+            .args(&all[1..])
+            .output()
+            .map_err(|e| e.to_string())?;
         if !out.status.success() {
-            return Err(format!("{tool} {name}: {}", String::from_utf8_lossy(&out.stderr)));
+            return Err(format!(
+                "{tool} {name}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            ));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into())
     };
     let (source, object) = (format!("asm/studio/{name}.s"), format!("{DIR}/{name}.o"));
     let (elf, bin) = (format!("{DIR}/{name}.elf"), format!("{DIR}/{name}.bin"));
-    run("as", &["-m68000", "--register-prefix-optional", "--fatal-warnings", "-o", &object, &source])?;
+    run(
+        "as",
+        &[
+            "-m68000",
+            "--register-prefix-optional",
+            "--fatal-warnings",
+            "-o",
+            &object,
+            &source,
+        ],
+    )?;
     let text = format!("-Ttext={base:#x}");
     let mut link = vec!["-N", "--no-warn-rwx-segments", &text, "-o", &elf, &object];
     if name == "benchrom" {
         link.insert(1, "-Tbss=0x60000");
     }
     run("ld", &link)?;
-    run("objcopy", &["-O", "binary", "-j", ".text", "-j", ".data", &elf, &bin])?;
+    run(
+        "objcopy",
+        &["-O", "binary", "-j", ".text", "-j", ".data", &elf, &bin],
+    )?;
     let symbols = run("nm", &["-n", &elf])?;
     Ok((fs::read(&bin).map_err(|e| e.to_string())?, symbols))
 }
@@ -87,7 +123,12 @@ pub fn bench_rom() -> Result<PathBuf, String> {
     let (mut rom, _) = assemble(&toolchain()?, "benchrom", 0xfc_0000)?;
     rom.resize(SIZE, 0);
     // An A500 answers interrupt acknowledge cycles from the last sixteen bytes of its ROM.
-    for (n, vector) in rom[SIZE - 16..].chunks_exact_mut(2).zip(24u8..) {
+    for (n, vector) in rom[SIZE - 16..]
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(24u8..)
+    {
         n[1] = vector;
     }
     let path = Path::new(DIR).join("bench.rom");
@@ -118,7 +159,12 @@ pub fn build() -> Result<Report, String> {
     let put = |name: &str, data: &[u8]| fs::write(format!("{DIR}/{name}"), data).map_err(fail);
 
     let scene = art::scene();
-    let whole = art::Region { x: 0, y: 0, width: art::WIDTH, height: art::HEIGHT };
+    let whole = art::Region {
+        x: 0,
+        y: 0,
+        width: art::WIDTH,
+        height: art::HEIGHT,
+    };
     let mut picture = scene.plain.planes(&whole);
     let mut at = Vec::new();
     for (canvas, region) in [
@@ -194,7 +240,9 @@ pub fn build() -> Result<Report, String> {
     put("kernel.sym", symbols.as_bytes())?;
     let end = lookup(&symbols, "bss_end").ok_or("no bss_end")?;
     if end > CHIP {
-        return Err(format!("program ends at {end:#x}, past 512 KiB of Chip RAM"));
+        return Err(format!(
+            "program ends at {end:#x}, past 512 KiB of Chip RAM"
+        ));
     }
     // Whole sectors, with the last longword making the sum zero for the boot block.
     let code_bytes = kernel.len();
@@ -212,7 +260,10 @@ pub fn build() -> Result<Report, String> {
     disk.write(adf::BOOT, &kernel)?;
     disk.write(SCENE_TRACK * adf::TRACK, &picture)?;
     disk.write(bank_track * adf::TRACK, &bank)?;
-    for (i, song) in [songs::last_tram(), songs::salt_and_neon()].iter().enumerate() {
+    for (i, song) in [songs::last_tram(), songs::salt_and_neon()]
+        .iter()
+        .enumerate()
+    {
         disk.write((factory_track + i * SONG_TRACKS) * adf::TRACK, &song.pack())?;
     }
     adf::check(disk.bytes())?;
@@ -222,9 +273,17 @@ pub fn build() -> Result<Report, String> {
         image: IMAGE.into(),
         lines: vec![
             format!("boot block {} of 1024 bytes", boot.len()),
-            format!("kernel {code_bytes} bytes, memory used to {end:#x}, {free} bytes of Chip RAM free"),
-            format!("sound {sound_bytes} bytes in {} instruments", instruments.len()),
-            format!("disk tracks used {} of 160, saves from track {SAVE_TRACK}", factory_track + 2 * SONG_TRACKS),
+            format!(
+                "kernel {code_bytes} bytes, memory used to {end:#x}, {free} bytes of Chip RAM free"
+            ),
+            format!(
+                "sound {sound_bytes} bytes in {} instruments",
+                instruments.len()
+            ),
+            format!(
+                "disk tracks used {} of 160, saves from track {SAVE_TRACK}",
+                factory_track + 2 * SONG_TRACKS
+            ),
         ],
     })
 }
@@ -232,10 +291,13 @@ pub fn build() -> Result<Report, String> {
 /// True when the image is older than any file it is made from.
 pub fn stale() -> bool {
     let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    let Some(made) = time(Path::new(IMAGE)) else { return true };
+    let Some(made) = time(Path::new(IMAGE)) else {
+        return true;
+    };
     ["asm/studio", "src/studio"].iter().any(|dir| {
         fs::read_dir(dir).is_ok_and(|d| {
-            d.flatten().any(|f| time(&f.path()).is_none_or(|t| t > made))
+            d.flatten()
+                .any(|f| time(&f.path()).is_none_or(|t| t > made))
         })
     })
 }

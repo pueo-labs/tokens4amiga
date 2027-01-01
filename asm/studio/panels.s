@@ -108,9 +108,15 @@ adjust_sound:
     cmpi.b #64,d1
     bhi 9f
     move.b d1,(a0)
+    lea song_header+H_VOLUMES-1,a0
+    move.w sound,d0
+    addq.b #1,d1
+    move.b d1,(a0,d0.w)
+    st unsaved
 9:  st status_dirty
     rts
 adjust_song:
+    sf can_unkeep
     st status_dirty
     move.w panel_row,d0
     subq.w #2,d0
@@ -121,6 +127,7 @@ adjust_song:
     bcs 9b
     cmpi.w #220,d0
     bhi 9b
+    st unsaved
     move.w d0,song_header+H_TEMPO
     bra set_tempo
 1:  subq.w #1,d0
@@ -131,6 +138,7 @@ adjust_song:
     bcs 9b
     cmpi.b #15,d0
     bhi 9b
+    st unsaved
     move.b d0,song_speed
     move.b d0,song_header+H_SPEED+1
     rts
@@ -151,6 +159,7 @@ adjust_song:
     bmi 9b
     cmp.b song_header+H_PATTERNS+1,d0
     bcc 9b
+    st unsaved
     move.b d0,(a0,d1.w)
     bra go_to_place_now
 
@@ -197,6 +206,7 @@ do_sound:
     move.w edit_voice,d2
     bra play_note
 do_song:
+    sf can_unkeep
     subq.w #6,d5
     bmi 9f
     add.w d5,d5
@@ -224,11 +234,12 @@ insert_pattern:
     move.w song_place,d2
     addq.w #1,d2
 2:  cmp.w d2,d1
-    beq 3f
+    bls 3f
     move.b -1(a0,d1.w),(a0,d1.w)
     subq.w #1,d1
     bra 2b
 3:  move.b d0,(a0,d2.w)
+    st unsaved
     addq.w #1,song_length
     move.w d2,d0
     bsr go_to_place
@@ -242,13 +253,15 @@ remove_place:
     bra say
 1:  lea song_order,a0
     move.w song_place,d0
+    st unsaved
     subq.w #1,song_length
 2:  cmp.w song_length,d0
     bcc 3f
     move.b 1(a0,d0.w),(a0,d0.w)
     addq.w #1,d0
     bra 2b
-3:  move.w song_place,d0
+3:  clr.b (a0,d0.w)
+    move.w song_place,d0
     cmp.w song_length,d0
     bcs 4f
     subq.w #1,d0
@@ -257,6 +270,7 @@ remove_place:
 | A new pattern number in d0, or minus when all are used.
 new_pattern:
     moveq #0,d0
+    st unsaved
     move.b song_header+H_PATTERNS+1,d0
     cmpi.w #SONG_PATTERNS,d0
     bcc 1f
@@ -307,16 +321,7 @@ clone_pattern:
 clear_pattern:
     moveq #0,d0
     move.b play_pattern,d0
-    move.w d0,-(sp)
-    bsr pattern_cells
-    moveq #ROWS-1,d3            | keep what fits in the undo ring: the cursor's voice
-    move.w edit_voice,d0
-    lsl.w #2,d0
-    adda.w d0,a0
-1:  bsr remember_cell
-    lea 16(a0),a0
-    dbra d3,1b
-    move.w (sp)+,d0
+    bsr remember_all
     bsr wipe_pattern
     bra redraw_pattern
 
@@ -551,7 +556,16 @@ shelf_name:
     bra add_title
 9:  rts
 
+| Nothing is replaced on one press when it would cost work. A second RETURN is the yes.
 do_disk:
+    bsr will_lose
+    beq 2f
+    move.b sure_of,d0
+    cmp.b d5,d0
+    beq 2f
+    move.b d5,sure_of
+    bra say
+2:  sf sure_of
     subq.w #2,d5
     cmpi.w #2,d5
     bcs open_factory
@@ -562,3 +576,28 @@ do_disk:
     bra save_shelf
 1:  subq.w #3,d5
     bra open_shelf
+
+| d5 = row. Z clear, and a0 = the question, when going on would throw something away.
+will_lose:
+    cmpi.w #10,d5
+    bcc 1f
+    lea m_sure_open,a0
+    tst.b unsaved
+    rts
+1:  move.w d5,d0
+    subi.w #10,d0
+    mulu #20,d0
+    lea memory_shelves,a1
+    adda.w d0,a1
+    tst.b (a1)
+    beq 9f
+    lea song_header+H_TITLE,a0
+    moveq #19,d0
+2:  cmpm.b (a0)+,(a1)+
+    bne 3f
+    dbra d0,2b
+    moveq #0,d0
+9:  rts
+3:  lea m_sure_save,a0
+    moveq #1,d0
+    rts

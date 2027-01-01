@@ -47,9 +47,12 @@ key_minor: .space 1
 key_tonic: .space 1
 scale_size: .space 1
 clash_fix: .space 1
-tonight: .space 1
 in_title: .space 1
 leave_desk: .space 1
+trouble: .space 1
+unsaved: .space 1
+sure_of: .space 1
+large_undo: .space 1
 key_head: .space 1
 key_tail: .space 1
 wave_head: .space 1
@@ -132,6 +135,7 @@ pointer_sprite: .space 4+11*4+4
 lantern_sprites: .space LANTERN_BYTES*4
 title_list: .space 6000
 desk_list: .space 22000
+song_opened: .space 4
 window_lines: .space 4
 window_pointer: .space 4
 panel_slots: .space 4*140
@@ -169,6 +173,7 @@ memory_shelves: .space 20*4
 memory_end:
 .equ MEMORY_SIZE, memory_end-memory_block
 memory_side: .space 2
+large_cells: .space PATTERN_BYTES
     .balign 4
 song_store: .space SONG_TRACKS*5632
 mfm_buffer: .space MFM_WORDS*2
@@ -184,11 +189,12 @@ verify_buffer: .space 5632
 .equ H_PATTERNS, 18
 .equ H_TITLE, 20
 .equ H_KEPT, 40                 | one byte a pattern: 1 = a kept bridge
+.equ H_VOLUMES, 72              | one byte a sound: 0 = as built, or volume plus one
 .equ H_ORDER, 128
 .equ SONG_PATTERNS, 26
 song_file:
 song_header: .space 1024
-patterns: .space PATTERN_BYTES*28
+patterns: .space PATTERN_BYTES*29
 .equ song_order, song_header+H_ORDER
 .equ song_length, song_header+H_LENGTH
     .balign 4

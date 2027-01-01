@@ -8,9 +8,19 @@ pub const ROW_BYTES: usize = WIDTH / 8;
 pub const PLANES: usize = 4;
 
 /// Word columns and rows that the blitter swaps while the collaborator builds its bridge.
-pub const SPAN: Region = Region { x: 112, y: 104, width: 144, height: 44 };
+pub const SPAN: Region = Region {
+    x: 112,
+    y: 104,
+    width: 144,
+    height: 44,
+};
 /// The title lettering, swapped out for the performance.
-pub const LOGO: Region = Region { x: 32, y: 22, width: 288, height: 46 };
+pub const LOGO: Region = Region {
+    x: 32,
+    y: 22,
+    width: 288,
+    height: 46,
+};
 
 pub struct Region {
     pub x: usize,
@@ -40,7 +50,9 @@ pub struct Canvas {
 
 impl Canvas {
     fn new() -> Self {
-        Self { dots: vec![0; WIDTH * HEIGHT] }
+        Self {
+            dots: vec![0; WIDTH * HEIGHT],
+        }
     }
     fn set(&mut self, x: i32, y: i32, colour: u8) {
         if x >= 0 && y >= 0 && (x as usize) < WIDTH && (y as usize) < HEIGHT {
@@ -79,14 +91,14 @@ impl Canvas {
 
 pub struct Rng(pub u32);
 impl Rng {
-    pub fn next(&mut self) -> u32 {
+    pub fn roll(&mut self) -> u32 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
         self.0
     }
     pub fn below(&mut self, n: u32) -> i32 {
-        ((self.next() >> 8) % n) as i32
+        ((self.roll() >> 8) % n) as i32
     }
 }
 
@@ -132,7 +144,7 @@ fn sky(c: &mut Canvas) {
                     (-0.25, 0.45, 0.2, 0.18),
                     (-0.6, 0.12, 0.16, 0.16),
                 ] {
-                    let q = ((dx - sx) as f64).hypot(dy - sy) / sr;
+                    let q = (dx - sx).hypot(dy - sy) / sr;
                     if q < 1.0 {
                         light -= dark * (1.0 - q * q);
                     }
@@ -147,7 +159,9 @@ fn sky(c: &mut Canvas) {
 fn hills(c: &mut Canvas) {
     for x in 0..WIDTH as i32 {
         let t = x as f64 / WIDTH as f64;
-        let h = 15.0 + 7.0 * (TAU * (t * 1.3 + 0.1)).sin() + 4.0 * (TAU * (t * 3.1 + 0.4)).sin()
+        let h = 15.0
+            + 7.0 * (TAU * (t * 1.3 + 0.1)).sin()
+            + 4.0 * (TAU * (t * 3.1 + 0.4)).sin()
             + 1.6 * (TAU * (t * 9.0)).sin();
         for y in 0..HEIGHT as i32 {
             if y as f64 > 146.0 - h {
@@ -315,7 +329,16 @@ fn letter(which: char, x: f64, y: f64) -> f64 {
 }
 
 fn logo(c: &mut Canvas) {
-    let origin = [(0, 'P'), (31, 'A'), (62, 'T'), (92, 'T'), (122, 'E'), (151, 'R'), (182, 'N'), (232, 'B')];
+    let origin = [
+        (0, 'P'),
+        (31, 'A'),
+        (62, 'T'),
+        (92, 'T'),
+        (122, 'E'),
+        (151, 'R'),
+        (182, 'N'),
+        (232, 'B'),
+    ];
     let (left, top) = (54.0, 29.0);
     let thick = 4.1;
     let distance = |x: f64, y: f64| {
@@ -364,12 +387,20 @@ pub fn scene() -> Scene {
     sky(&mut plain);
     hills(&mut plain);
     banks(&mut plain);
-    let mut bridged = Canvas { dots: plain.dots.clone() };
+    let mut bridged = Canvas {
+        dots: plain.dots.clone(),
+    };
     bridge(&mut bridged);
-    let mut titled = Canvas { dots: plain.dots.clone() };
+    let mut titled = Canvas {
+        dots: plain.dots.clone(),
+    };
     logo(&mut titled);
     debug_assert!(bridged.get(148, 105) == 9);
-    Scene { plain, bridged, titled }
+    Scene {
+        plain,
+        bridged,
+        titled,
+    }
 }
 
 fn mix(a: u16, b: u16, t: f64) -> [f64; 3] {
@@ -387,7 +418,11 @@ pub fn gradient(stops: &[(usize, u16)], lines: usize) -> Vec<u16> {
         .map(|y| {
             let i = stops.iter().rposition(|s| s.0 <= y).unwrap_or(0);
             let (a, b) = (stops[i], *stops.get(i + 1).unwrap_or(&stops[i]));
-            let t = if b.0 > a.0 { (y - a.0) as f64 / (b.0 - a.0) as f64 } else { 0.0 };
+            let t = if b.0 > a.0 {
+                (y - a.0) as f64 / (b.0 - a.0) as f64
+            } else {
+                0.0
+            };
             let want = mix(a.1, b.1, t);
             let mut out = 0;
             for k in 0..3 {
@@ -403,13 +438,27 @@ pub fn gradient(stops: &[(usize, u16)], lines: usize) -> Vec<u16> {
 pub const WATER_LINES: usize = 84;
 pub fn sky_gradient() -> Vec<u16> {
     gradient(
-        &[(0, 0x001), (40, 0x013), (80, 0x126), (112, 0x347), (132, 0x857), (146, 0xd75), (149, 0xe96)],
+        &[
+            (0, 0x001),
+            (40, 0x013),
+            (80, 0x126),
+            (112, 0x347),
+            (132, 0x857),
+            (146, 0xd75),
+            (149, 0xe96),
+        ],
         HEIGHT,
     )
 }
 pub fn water_gradient() -> Vec<u16> {
     gradient(
-        &[(0, 0x946), (8, 0x536), (24, 0x225), (50, 0x013), (83, 0x001)],
+        &[
+            (0, 0x946),
+            (8, 0x536),
+            (24, 0x225),
+            (50, 0x013),
+            (83, 0x001),
+        ],
         WATER_LINES,
     )
 }

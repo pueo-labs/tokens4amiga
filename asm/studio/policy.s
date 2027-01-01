@@ -38,7 +38,7 @@
 .equ K_CALLS, 7                 | tools used so far
 .equ K_MENDED, 8                | bit 0 key mended, bit 1 clash mended
 .equ K_LIKES, 16                | signed byte a tool: what you kept and let go before
-.equ K_BUDGET, 14               | most tools in one take
+.equ K_BUDGET, 20               | most tools in one take
 
 policy_choose:
     | 1. Trouble first. Mend once; if that did not help, take the step back.

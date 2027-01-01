@@ -202,10 +202,21 @@ struct Choir {
 }
 impl Choir {
     fn new(length: usize) -> Self {
-        Self { length, partials: Vec::new() }
+        Self {
+            length,
+            partials: Vec::new(),
+        }
     }
     /// A detuned saw-like voice. `cycles` is its pitch in cycles per byte at the played rate.
-    fn voice(&mut self, r: &mut Rng, pitch: f64, level: f64, bright: f64, spread: f64, copies: i32) {
+    fn voice(
+        &mut self,
+        r: &mut Rng,
+        pitch: f64,
+        level: f64,
+        bright: f64,
+        spread: f64,
+        copies: i32,
+    ) {
         for c in 0..copies {
             let bend = 2f64.powf(spread * (f64::from(c) - f64::from(copies - 1) / 2.0) / 1200.0);
             let mut h = 1.0;
@@ -213,7 +224,8 @@ impl Choir {
                 let turns = (pitch * h * bend * self.length as f64).round().max(1.0);
                 let gain = level / h / (1.0 + (pitch * h / bright).powi(2));
                 let phase = f64::from(r.below(4096)) / 4096.0;
-                self.partials.push((turns / self.length as f64, gain, phase));
+                self.partials
+                    .push((turns / self.length as f64, gain, phase));
                 h += 1.0;
             }
         }
@@ -276,7 +288,8 @@ fn lead() -> (Vec<f64>, (usize, usize)) {
         (1..15)
             .map(|h| {
                 let h = f64::from(h);
-                (TAU * h * p).cos() * (std::f64::consts::PI * h * width).sin() / h
+                (TAU * h * p).cos() * (std::f64::consts::PI * h * width).sin()
+                    / h
                     / (1.0 + (h / 9.0).powi(2))
             })
             .sum::<f64>()
@@ -286,7 +299,8 @@ fn lead() -> (Vec<f64>, (usize, usize)) {
         .map(|i| {
             let x = i as f64 / length as f64;
             let width = 0.32 + 0.14 * (TAU * x).sin();
-            let v = pulse(x * turns, width) + 0.8 * pulse(x * (turns + 1.0), 0.5)
+            let v = pulse(x * turns, width)
+                + 0.8 * pulse(x * (turns + 1.0), 0.5)
                 + 0.35 * (TAU * x * turns / 2.0).sin();
             let t = i as f64 / C2_RATE;
             v * (i as f64 / 40.0).min(1.0) * (1.0 + 0.5 * (-t * 22.0).exp())
@@ -385,9 +399,27 @@ pub fn bank() -> Vec<Instrument> {
         once("CLAP", Role::Drum, 44, clap(), 1.4),
         held("ROUND BASS", Role::Bass, 58, bass(), 1.3),
         held("TINE KEYS", Role::Lead, 46, keys(), 1.0),
-        held("PAD MINOR", Role::Chord, 40, pad(&[0.0, 7.0, 10.0, 15.0, 19.0]), 1.1),
-        held("PAD MAJOR", Role::Chord, 40, pad(&[0.0, 7.0, 11.0, 14.0, 16.0]), 1.1),
-        once("STAB MINOR", Role::Chord, 44, stab(&[0.0, 7.0, 10.0, 15.0]), 1.2),
+        held(
+            "PAD MINOR",
+            Role::Chord,
+            40,
+            pad(&[0.0, 7.0, 10.0, 15.0, 19.0]),
+            1.1,
+        ),
+        held(
+            "PAD MAJOR",
+            Role::Chord,
+            40,
+            pad(&[0.0, 7.0, 11.0, 14.0, 16.0]),
+            1.1,
+        ),
+        once(
+            "STAB MINOR",
+            Role::Chord,
+            44,
+            stab(&[0.0, 7.0, 10.0, 15.0]),
+            1.2,
+        ),
         held("GLOW LEAD", Role::Lead, 38, lead(), 1.0),
         held("PLUCK", Role::Lead, 44, pluck(), 1.0),
         held("STRINGS", Role::Lead, 40, strings(), 1.0),
@@ -403,7 +435,7 @@ pub fn pack_bank(bank: &[Instrument]) -> Vec<u8> {
     let base = 16 * 24;
     for i in bank {
         let mut data: Vec<u8> = i.data.iter().map(|&b| b as u8).collect();
-        if data.len() % 2 != 0 {
+        if !data.len().is_multiple_of(2) {
             data.push(0);
         }
         head.extend(((base + body.len()) as u32).to_be_bytes());

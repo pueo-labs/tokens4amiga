@@ -46,7 +46,10 @@ impl Frame {
 #[derive(Default)]
 struct State {
     format: u32,
-    frame: Frame,
+    raw: Vec<u8>,
+    width: usize,
+    height: usize,
+    pitch: usize,
     audio: Vec<i16>,
     options: Vec<(CString, CString)>,
     offered: Vec<(String, String)>,
@@ -60,7 +63,8 @@ struct State {
 
 static mut STATE: Option<State> = None;
 fn state() -> &'static mut State {
-    unsafe { (*(&raw mut STATE)).get_or_insert_with(State::default) }
+    let whole = &raw mut STATE;
+    unsafe { (*whole).get_or_insert_with(State::default) }
 }
 
 extern "C" fn log(level: u32, text: *const c_char) {
@@ -82,7 +86,9 @@ extern "C" fn environment(command: u32, data: *mut c_void) -> bool {
                 let mut entry = data as *const Variable;
                 while !(*entry).key.is_null() {
                     let key = CStr::from_ptr((*entry).key).to_string_lossy().into_owned();
-                    let text = CStr::from_ptr((*entry).value).to_string_lossy().into_owned();
+                    let text = CStr::from_ptr((*entry).value)
+                        .to_string_lossy()
+                        .into_owned();
                     let choices = text.split_once("; ").map_or("", |x| x.1).to_owned();
                     let wanted = s.wanted.iter().find(|w| w.0 == key).map(|w| w.1.clone());
                     let value = wanted
@@ -119,29 +125,36 @@ extern "C" fn video(data: *const c_void, width: u32, height: u32, pitch: usize) 
         return;
     }
     let s = state();
-    let (w, h) = (width as usize, height as usize);
-    s.frame.width = w;
-    s.frame.height = h;
-    s.frame.rgb.clear();
-    for y in 0..h {
-        for x in 0..w {
-            let rgb = unsafe {
-                let row = (data as *const u8).add(y * pitch);
-                if s.format == 1 {
-                    let v = (row.add(x * 4) as *const u32).read_unaligned();
-                    [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    (s.width, s.height, s.pitch) = (width as usize, height as usize, pitch);
+    s.raw.clear();
+    let bytes = unsafe { std::slice::from_raw_parts(data as *const u8, pitch * s.height) };
+    s.raw.extend_from_slice(bytes);
+}
+
+/// The last picture as packed RGB, worked out only when somebody looks.
+fn decode(s: &State) -> Frame {
+    let mut rgb = Vec::with_capacity(s.width * s.height * 3);
+    for row in s.raw.chunks_exact(s.pitch.max(1)) {
+        if s.format == 1 {
+            for p in row.as_chunks::<4>().0.iter().take(s.width) {
+                rgb.extend([p[2], p[1], p[0]]);
+            }
+        } else {
+            for p in row.as_chunks::<2>().0.iter().take(s.width) {
+                let v = u16::from_le_bytes(*p);
+                let (r, g, b) = if s.format == 2 {
+                    (v >> 11, (v >> 6) & 31, v & 31)
                 } else {
-                    let v = (row.add(x * 2) as *const u16).read_unaligned();
-                    let (r, g, b) = if s.format == 2 {
-                        (v >> 11, (v >> 6) & 31, v & 31)
-                    } else {
-                        ((v >> 10) & 31, (v >> 5) & 31, v & 31)
-                    };
-                    [(r << 3) as u8, (g << 3) as u8, (b << 3) as u8]
-                }
-            };
-            s.frame.rgb.extend(rgb);
+                    ((v >> 10) & 31, (v >> 5) & 31, v & 31)
+                };
+                rgb.extend([(r << 3) as u8, (g << 3) as u8, (b << 3) as u8]);
+            }
         }
+    }
+    Frame {
+        width: s.width,
+        height: s.height,
+        rgb,
     }
 }
 extern "C" fn sample(left: i16, right: i16) {
@@ -232,8 +245,7 @@ pub const STOCK_A500: &[(&str, &str)] = &[
 
 /// Changes that turn the profile above into the strict one: 512 KiB in all, no trapdoor memory,
 /// started by the bench ROM because this core's AROS ROM does not finish starting in that space.
-pub const BENCH_512K: &[(&str, &str)] =
-    &[("puae_kickstart", "auto"), ("puae_bogomem_size", "0")];
+pub const BENCH_512K: &[(&str, &str)] = &[("puae_kickstart", "auto"), ("puae_bogomem_size", "0")];
 
 impl Machine {
     /// `rom` is copied into a private system folder under the name this core looks for.
@@ -246,7 +258,7 @@ impl Machine {
         if !Path::new(core).exists() {
             return Err(LoadError::Missing(format!("no emulator core at {core}")));
         }
-        let directory = std::env::temp_dir().join(format!("patternb-{}", std::process::id()));
+        let directory = disk.with_extension("system");
         std::fs::create_dir_all(&directory).map_err(|e| LoadError::Failed(e.to_string()))?;
         if let Some(rom) = rom {
             for name in ["kick33180.A500", "kick34005.A500"] {
@@ -317,10 +329,7 @@ impl Machine {
             }
             let mut av = [0u64; 16];
             symbol!(c"retro_get_system_av_info", extern "C" fn(*mut c_void))(av.as_mut_ptr() as _);
-            symbol!(
-                c"retro_set_controller_port_device",
-                extern "C" fn(u32, u32)
-            )(0, 1);
+            symbol!(c"retro_set_controller_port_device", extern "C" fn(u32, u32))(0, 1);
             Ok(Self {
                 run: symbol!(c"retro_run", extern "C" fn()),
                 memory: symbol!(c"retro_get_memory_data", extern "C" fn(u32) -> *mut u8),
@@ -372,8 +381,8 @@ impl Machine {
     pub fn button(&mut self, which: usize, down: bool) {
         state().buttons[which] = down;
     }
-    pub fn frame(&self) -> &Frame {
-        &state().frame
+    pub fn frame(&self) -> Frame {
+        decode(state())
     }
     pub fn take_audio(&mut self) -> Vec<i16> {
         std::mem::take(&mut state().audio)
@@ -385,6 +394,14 @@ impl Machine {
             return &[];
         }
         unsafe { std::slice::from_raw_parts(data, size) }
+    }
+    /// Change memory behind the program's back. For fault injection only.
+    pub fn poke(&mut self, at: usize, bytes: &[u8]) {
+        let (data, size) = ((self.memory)(2), (self.memory_size)(2));
+        assert!(!data.is_null() && at + bytes.len() <= size);
+        unsafe {
+            std::slice::from_raw_parts_mut(data, size)[at..at + bytes.len()].copy_from_slice(bytes)
+        }
     }
 }
 

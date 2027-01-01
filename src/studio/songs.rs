@@ -24,6 +24,7 @@ impl Default for Pattern {
     }
 }
 
+#[derive(Debug)]
 pub struct Song {
     pub title: String,
     pub tempo: u16,
@@ -80,7 +81,12 @@ impl Pattern {
     }
     fn hit(&mut self, row: usize, instrument: u8, name: &str, volume: u8) {
         let cell = &mut self.0[row][0];
-        *cell = Cell { note: note(name).unwrap(), instrument, effect: 0, param: 0 };
+        *cell = Cell {
+            note: note(name).unwrap(),
+            instrument,
+            effect: 0,
+            param: 0,
+        };
         if volume > 0 {
             cell.effect = 0xc;
             cell.param = volume;
@@ -112,7 +118,11 @@ impl Pattern {
             let from = source[row - delay];
             if from.note != 0 && from.note != OFF && source[row] == Cell::default() {
                 // Leave room: an echo may not step on a note that follows at once.
-                self.0[row][voice] = Cell { effect: 0xc, param: volume, ..from };
+                self.0[row][voice] = Cell {
+                    effect: 0xc,
+                    param: volume,
+                    ..from
+                };
             }
         }
         self
@@ -140,9 +150,10 @@ fn bassline(p: &mut Pattern, bar: usize, text: &str) {
 pub fn last_tram() -> Song {
     // Harmony: Am7, F major 7, C major 7, E minor 7.
     let pads = |p: &mut Pattern| {
-        p.line(2, MINOR, 0, "0:A-1").line(2, MAJOR, 1, "0:F-1").line(2, MAJOR, 2, "0:C-2").line(
-            2, MINOR, 3, "0:E-1",
-        );
+        p.line(2, MINOR, 0, "0:A-1")
+            .line(2, MAJOR, 1, "0:F-1")
+            .line(2, MAJOR, 2, "0:C-2")
+            .line(2, MINOR, 3, "0:E-1");
     };
     let stabs = |p: &mut Pattern| {
         p.line(2, STAB_MINOR, 0, "0:A-1 3:A-1.C18 6:A-1 10:A-1.C1C 13:A-1")
@@ -151,10 +162,22 @@ pub fn last_tram() -> Song {
             .line(2, STAB_MINOR, 3, "0:E-2 3:E-2.C18 6:E-2 10:E-2.C1C 13:E-2");
     };
     let walk = |p: &mut Pattern| {
-        bassline(p, 0, "0:A-1 3:A-1.C20 6:A-2 7:=== 10:A-1 11:=== 12:G-1 14:A-1");
-        bassline(p, 1, "0:F-1 3:F-1.C20 6:F-2 7:=== 10:F-1 11:=== 12:G-1 14:A-1");
+        bassline(
+            p,
+            0,
+            "0:A-1 3:A-1.C20 6:A-2 7:=== 10:A-1 11:=== 12:G-1 14:A-1",
+        );
+        bassline(
+            p,
+            1,
+            "0:F-1 3:F-1.C20 6:F-2 7:=== 10:F-1 11:=== 12:G-1 14:A-1",
+        );
         bassline(p, 2, "0:C-2 3:C-2.C20 6:C-2 7:=== 10:G-1 12:C-2 14:D-2");
-        bassline(p, 3, "0:E-1 3:E-1.C20 6:E-2 7:=== 10:E-1 11:=== 12:G-1 14:G#1");
+        bassline(
+            p,
+            3,
+            "0:E-1 3:E-1.C20 6:E-2 7:=== 10:E-1 11:=== 12:G-1 14:G#1",
+        );
     };
     let tune = |p: &mut Pattern| {
         p.line(3, KEYS, 0, "0:E-3 3:D-3 6:C-3 8:A-2 14:G-2")
@@ -215,10 +238,26 @@ pub fn last_tram() -> Song {
         .line(2, MINOR, 1, "0:E-2")
         .line(2, MAJOR, 2, "0:F-1")
         .line(2, MINOR, 3, "0:E-2");
-    bassline(&mut lift, 0, "0:D-2 2:D-2.C20 4:D-2 6:A-1 8:D-2 10:D-2.C20 12:F-2 14:D-2");
-    bassline(&mut lift, 1, "0:E-2 2:E-2.C20 4:E-2 6:B-1 8:E-2 10:E-2.C20 12:G-2 14:E-2");
-    bassline(&mut lift, 2, "0:F-2 2:F-2.C20 4:F-2 6:C-2 8:F-2 10:F-2.C20 12:A-2 14:F-2");
-    bassline(&mut lift, 3, "0:E-2 2:E-2.C20 4:E-2 6:B-1 8:G#1 10:G#1.C20 12:B-1 14:G#1");
+    bassline(
+        &mut lift,
+        0,
+        "0:D-2 2:D-2.C20 4:D-2 6:A-1 8:D-2 10:D-2.C20 12:F-2 14:D-2",
+    );
+    bassline(
+        &mut lift,
+        1,
+        "0:E-2 2:E-2.C20 4:E-2 6:B-1 8:E-2 10:E-2.C20 12:G-2 14:E-2",
+    );
+    bassline(
+        &mut lift,
+        2,
+        "0:F-2 2:F-2.C20 4:F-2 6:C-2 8:F-2 10:F-2.C20 12:A-2 14:F-2",
+    );
+    bassline(
+        &mut lift,
+        3,
+        "0:E-2 2:E-2.C20 4:E-2 6:B-1 8:G#1 10:G#1.C20 12:B-1 14:G#1",
+    );
     lift.drums(0, "K.h.C.h.K.h.C.H.")
         .drums(1, "K.h.C.h.K.k.C.H.")
         .drums(2, "K.h.C.h.K.h.C.H.")
@@ -257,8 +296,8 @@ pub fn last_tram() -> Song {
         .line(3, LEAD, 3, "0:B-2 4:D-3 8:E-3.306 12:.446 14:G-3");
 
     let mut high = full.clone();
-    for row in 0..ROWS {
-        high.0[row][3] = Cell::default();
+    for row in &mut high.0 {
+        row[3] = Cell::default();
     }
     high.line(3, LEAD, 0, "0:A-3 4:.446 6:G-3 8:E-3 11:G-3 14:E-3")
         .line(3, LEAD, 1, "0:C-3 3:D-3 6:E-3 8:A-3 12:.446 14:G-3")
@@ -301,9 +340,14 @@ pub fn salt_and_neon() -> Song {
             .line(2, MINOR, 3, "0:A-1 4:.A01 8:A-1.C1C 12:A-1");
     };
     let engine = |p: &mut Pattern| {
-        for (bar, (low, high)) in [("D-1", "D-2"), ("A#1", "A#1"), ("F-1", "F-2"), ("A-1", "A-2")]
-            .iter()
-            .enumerate()
+        for (bar, (low, high)) in [
+            ("D-1", "D-2"),
+            ("A#1", "A#1"),
+            ("F-1", "F-2"),
+            ("A-1", "A-2"),
+        ]
+        .iter()
+        .enumerate()
         {
             let text = format!(
                 "0:{low} 2:{high}.C28 3:{low}.C20 4:{low} 6:{high}.C28 7:{low}.C20 \
@@ -396,9 +440,24 @@ pub fn salt_and_neon() -> Song {
         .drums(1, "K.HhC.HhKkHhC.HK")
         .drums(2, "K.HhC.HhKkHhC.HK")
         .drums(3, "K.HhC.HhKkCsCCCC")
-        .line(3, LEAD, 0, "0:D-3.037 2:D-3.037 3:F-3 6:A-3 8:D-3.037 10:G-3 12:F-3 14:A-3")
-        .line(3, LEAD, 1, "0:D-3.038 2:D-3.038 3:F-3 6:A#3 8:D-3.038 10:A-3 12:F-3 14:D-3")
-        .line(3, LEAD, 2, "0:F-3.047 2:F-3.047 3:A-3 6:G-3 8:C-3.059 10:F-3 12:G-3 14:A-3")
+        .line(
+            3,
+            LEAD,
+            0,
+            "0:D-3.037 2:D-3.037 3:F-3 6:A-3 8:D-3.037 10:G-3 12:F-3 14:A-3",
+        )
+        .line(
+            3,
+            LEAD,
+            1,
+            "0:D-3.038 2:D-3.038 3:F-3 6:A#3 8:D-3.038 10:A-3 12:F-3 14:D-3",
+        )
+        .line(
+            3,
+            LEAD,
+            2,
+            "0:F-3.047 2:F-3.047 3:A-3 6:G-3 8:C-3.059 10:F-3 12:G-3 14:A-3",
+        )
         .line(3, LEAD, 3, "0:E-3 3:G-3 6:A-3 8:.446 10:G-3 12:E-3 14:C-3");
 
     let mut quay = Pattern::default();
@@ -415,8 +474,8 @@ pub fn salt_and_neon() -> Song {
         .drums(1, "K...i...k...i...")
         .drums(2, "K...i...k...i...")
         .drums(3, "K...............");
-    for row in 48..ROWS {
-        quay.0[row][3] = Cell::default();
+    for row in &mut quay.0[48..] {
+        row[3] = Cell::default();
     }
     quay.line(3, BELL, 3, "0:D-3 6:A-2.C18 12:D-2.C10");
 
@@ -496,7 +555,8 @@ impl Song {
     /// A four-channel M.K. module other trackers can open.
     pub fn module(&self, bank: &[Instrument]) -> Vec<u8> {
         let mut out = vec![0u8; 20];
-        out[..self.title.len().min(20)].copy_from_slice(&self.title.as_bytes()[..self.title.len().min(20)]);
+        out[..self.title.len().min(20)]
+            .copy_from_slice(&self.title.as_bytes()[..self.title.len().min(20)]);
         for slot in 0..31 {
             let mut head = [0u8; 30];
             if let Some(i) = bank.get(slot) {
@@ -551,7 +611,12 @@ impl Song {
 pub fn cells(bytes: &[u8]) -> Pattern {
     let mut p = Pattern::default();
     for (i, c) in bytes.as_chunks::<4>().0.iter().take(256).enumerate() {
-        p.0[i / 4][i % 4] = Cell { note: c[0], instrument: c[1], effect: c[2], param: c[3] };
+        p.0[i / 4][i % 4] = Cell {
+            note: c[0],
+            instrument: c[1],
+            effect: c[2],
+            param: c[3],
+        };
     }
     p
 }

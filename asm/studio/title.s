@@ -92,10 +92,23 @@ key_perform:
 
 .equ KEYS_SOUND, 7
 
+| Part of the disk would not read. Say so over the water, and stop there.
 read_trouble:
+    bsr drive_off
+    sf loading
+    bsr build_harbour
     lea title_list,a0
-    move.w #0x0840,CUSTOM+COLOR
-    bra read_trouble
+    bsr cop_show
+    bsr fade_up
+    lea w_trouble,a0
+    lea w_trouble2,a1
+    bsr harbour_words
+    st trouble
+1:  bsr frame_sync
+    bra 1b
+w_trouble: .asciz "                 PART OF THIS DISK CANNOT BE READ."
+w_trouble2: .asciz "           TURN THE MACHINE OFF AND START FROM ANOTHER COPY."
+    .balign 2
 
 fade_up:
     bsr frame_sync
@@ -213,7 +226,6 @@ title_words:
 | If a bridge was kept, the two banks are joined.
 perform:
     sf song_ended
-    bset #5,tonight
     clr.w song_place
     move.w #-1,shown_place
     move.b song_order,play_pattern
@@ -249,6 +261,7 @@ perform:
     sf play_once
     bra fade_down
 3:  bsr last_card
+    bsr keep_night
     clr.b key_tail
     move.b key_head,key_tail
     bsr take_clicks

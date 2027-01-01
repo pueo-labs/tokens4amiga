@@ -23,8 +23,35 @@ check_song:
     beq 8f
     cmpi.w #SONG_PATTERNS,d0
     bhi 8f
-    bsr song_sum
-    rts
+    move.w H_TEMPO(a0),d0       | the sum says it was written whole; this says it is sane
+    cmpi.w #60,d0
+    bcs 8f
+    cmpi.w #220,d0
+    bhi 8f
+    move.w H_SPEED(a0),d0
+    cmpi.w #2,d0
+    bcs 8f
+    cmpi.w #15,d0
+    bhi 8f
+    lea H_ORDER(a0),a1
+    move.w H_LENGTH(a0),d1
+    subq.w #1,d1
+1:  moveq #0,d0
+    move.b (a1)+,d0
+    cmp.w H_PATTERNS(a0),d0
+    bcc 8f
+    dbra d1,1b
+    lea 1024(a0),a1
+    move.w #SONG_PATTERNS*ROWS*4-1,d1
+2:  cmpi.b #NOTE_OFF,(a1)
+    bhi 8f
+    cmpi.b #INSTRUMENTS,1(a1)
+    bhi 8f
+    cmpi.b #15,2(a1)
+    bhi 8f
+    addq.l #4,a1
+    dbra d1,2b
+    bra song_sum
 8:  moveq #1,d0
 9:  rts
 song_sum:                       | a0 = file, d0 = sum of every longword
@@ -48,6 +75,9 @@ adopt_song:
 1:  move.l (a0)+,(a1)+
     dbra d0,1b
     bsr bind_instruments
+    bsr song_volumes
+    sf unsaved
+    addq.l #1,song_opened
     move.w song_header+H_TEMPO,d0
     bsr set_tempo
     move.b song_header+H_SPEED+1,song_speed
@@ -62,6 +92,24 @@ adopt_song:
     st panel_dirty
     sf can_unkeep
     bra draw_heads
+
+| Each song may carry its own loudness for each sound.
+song_volumes:
+    lea song_header+H_VOLUMES,a0
+    lea instruments+I_VOLUME,a1
+    lea sample_bank+I_VOLUME,a2
+    moveq #INSTRUMENTS-1,d0
+1:  move.b (a0)+,d1
+    beq 2f
+    subq.b #1,d1
+    cmpi.b #64,d1
+    bls 3f
+2:  move.b (a2),d1
+3:  move.b d1,(a1)
+    lea I_SIZE(a1),a1
+    lea I_SIZE(a2),a2
+    dbra d0,1b
+    rts
 
 busy:                           | a0 = words to show while the disk turns
     bsr say
@@ -145,6 +193,8 @@ open_shelf:
 save_shelf:
     lea m_writing,a0
     bsr busy
+    bsr our_disk
+    bne 10f
     lea song_file,a0
     clr.l H_SUM(a0)
     addq.l #1,H_SERIAL(a0)
@@ -182,13 +232,16 @@ save_shelf:
     moveq #19,d0
 3:  move.b (a0)+,(a1)+
     dbra d0,3b
-    bset #4,tonight
     bsr write_memory
     tst.w d0
     bne 4f
     bsr drive_off
     st panel_dirty
+    sf unsaved
     lea m_saved,a0
+    bra say
+10: bsr drive_off
+    lea m_disk_gone,a0
     bra say
 4:  lea memory_copy,a0
     move.b d6,(a0,d5.w)
@@ -201,6 +254,24 @@ save_failed:
     beq say
     lea m_write_bad,a0
     bra say
+
+| Never write on somebody else's disk. Z set when the first factory song is where it belongs.
+our_disk:
+    move.w #-1,head_cylinder
+    move.w #FACTORY_TRACK,d0
+    lea verify_buffer,a0
+    bsr track_read
+    tst.w d0
+    bne 9f
+    cmpi.l #0x50425331,verify_buffer
+9:  rts
+
+| The ending keeps the night without being asked. A protected disk is no fault.
+keep_night:
+    bsr our_disk
+    bne 1f
+    bsr write_memory
+1:  bra drive_off
 
 | ---- Memory: what the keeper learned, the shelves, the nights ----
 | Two tracks take turns. The one with the higher serial and a good sum wins.
