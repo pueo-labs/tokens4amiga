@@ -11,7 +11,10 @@ drive_on:
     nop
     bclr #3,CIAB_PRB            | selecting DF0 latches the motor on
     st drive_running
-    moveq #40,d0                | up to 0.8 s for the ready line
+    btst #2,CIAA_PRA            | low since a disk came out, until the next step pulse
+    bne 2f
+    st disk_changed
+2:  moveq #40,d0                | up to 0.8 s for the ready line
 1:  btst #5,CIAA_PRA
     beq 9f
     bsr frame_sync

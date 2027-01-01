@@ -23,6 +23,19 @@ struct Variable {
 }
 type KeyEvent = extern "C" fn(bool, u32, u32, u16);
 
+/// The core's own drive door, in the order libretro lists it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Door {
+    set_ejected: extern "C" fn(bool) -> bool,
+    ejected: extern "C" fn() -> bool,
+    index: extern "C" fn() -> u32,
+    set_index: extern "C" fn(u32) -> bool,
+    count: extern "C" fn() -> u32,
+    replace: extern "C" fn(u32, *const Game) -> bool,
+    add: extern "C" fn() -> bool,
+}
+
 /// Packed RGB picture as the core produced it.
 #[derive(Clone, Default)]
 pub struct Frame {
@@ -56,6 +69,7 @@ struct State {
     wanted: Vec<(String, String)>,
     directory: CString,
     key_event: Option<KeyEvent>,
+    door: Option<Door>,
     keys: Vec<u32>,
     mouse: (i32, i32),
     buttons: [bool; 2],
@@ -80,6 +94,7 @@ extern "C" fn environment(command: u32, data: *mut c_void) -> bool {
             10 => s.format = *(data as *const u32),
             9 | 30 | 31 => *(data as *mut *const c_char) = s.directory.as_ptr(),
             3 => *(data as *mut bool) = true,
+            13 => s.door = Some(*(data as *const Door)),
             12 => s.key_event = Some(*(data as *const KeyEvent)),
             27 => *(data as *mut extern "C" fn(u32, *const c_char)) = log,
             16 => {
@@ -380,6 +395,24 @@ impl Machine {
     }
     pub fn button(&mut self, which: usize, down: bool) {
         state().buttons[which] = down;
+    }
+    /// Take the floppy out of DF0. False when the core has no door to open.
+    pub fn eject(&mut self) -> bool {
+        state().door.is_some_and(|d| (d.set_ejected)(true))
+    }
+    /// Put another disk image into an open DF0.
+    pub fn insert(&mut self, disk: &Path) -> bool {
+        let Some(door) = state().door else {
+            return false;
+        };
+        let file = CString::new(disk.to_str().unwrap()).unwrap();
+        let game = Game {
+            path: file.as_ptr(),
+            data: std::ptr::null(),
+            size: 0,
+            meta: std::ptr::null(),
+        };
+        (door.replace)(0, &game) && (door.set_index)(0) && (door.set_ejected)(false)
     }
     pub fn frame(&self) -> Frame {
         decode(state())

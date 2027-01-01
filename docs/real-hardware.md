@@ -42,7 +42,8 @@ All of this was in the PUAE emulator core with its exact 68000 setting, not on h
 - NTSC machines. The screen is laid out for PAL and will be cut off at 60 Hz.
 - A600, A1200 and accelerated machines. The program sets plain fetch mode and waits by raster
   line, but nobody has tried it there.
-- Swapping in a foreign disk before a save. The check is there, the test is not.
+- Changing disks in a real drive. The program reads the drive's change line, and the emulator run
+  swaps in a foreign disk and a second Pattern B disk, but drives differ.
 - The sound through real Paula filters and speakers, or by ear at all.
 
 ## If you try it

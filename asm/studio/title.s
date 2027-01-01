@@ -27,6 +27,7 @@ studio_main:
     bne read_trouble
     bsr adopt_song
     bsr read_memory
+    sf disk_changed
     bsr drive_off
     sf loading
     addq.w #1,memory_nights

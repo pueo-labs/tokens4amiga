@@ -21,7 +21,7 @@ const ROUNDS: &[&[&str]] = &[
     &["evening", "firmware", "keeper"],
     &["morning", "shelves", "rogue"],
     &["fallback", "protected", "bad-boot"],
-    &["bad-kernel", "bad-song"],
+    &["bad-kernel", "bad-song", "swap"],
 ];
 
 enum Fault {
@@ -99,6 +99,7 @@ pub fn stage(name: &str) -> ExitCode {
         "shelves" => shelves(),
         "fallback" => fallback(),
         "protected" => protected(),
+        "swap" => swap(),
         "bad-boot" => damaged(name, 200, [255, 0, 0]),
         "bad-kernel" => damaged(name, 1024 + 9000, [170, 0, 0]),
         "bad-song" => bad_song(),
@@ -812,6 +813,69 @@ fn protected() -> Step {
     let (now, was) = (std::fs::read(&path), std::fs::read(build::IMAGE));
     ensure(now.ok() == was.ok(), "a protected disk was written")?;
     d.say("a write protected disk is refused with the song intact");
+    Ok(())
+}
+
+/// Disks change places in the drive while the desk is open. Two owners' floppies must not mix.
+fn swap() -> Step {
+    let first = shipped("swap")?;
+    let second = disk("swap-other", &Path::new(DIR).join("evening.adf"))?;
+    let foreign = Path::new(DIR).join("swap-foreign.adf");
+    let read = |p: &Path| std::fs::read(p).map_err(|e| Fault::Fail(e.to_string()));
+    std::fs::write(&foreign, vec![0x5a; adf::DISK]).map_err(|e| Fault::Fail(e.to_string()))?;
+    let mut d = Desk::boot("swap", &first, Power::Bench, &[])?;
+    d.title()?;
+    d.desk()?;
+    d.stop()?;
+    d.save(0)?;
+    let change = |d: &mut Desk, to: &Path| -> Step {
+        ensure(d.m.eject(), "the core has no drive door")?;
+        d.m.run(50);
+        ensure(d.m.insert(to), "the disk did not go in")?;
+        d.m.run(100);
+        Ok(())
+    };
+    let refused = |d: &mut Desk, shot: &str| -> Step {
+        d.panel(6);
+        d.row(10)?;
+        d.m.tap(key::RETURN);
+        d.until("the drive to stop", 1500, |d| d.byte("drive_running") == 0)?;
+        d.m.run(30);
+        d.picture(shot)
+    };
+
+    change(&mut d, &foreign)?;
+    refused(&mut d, "foreign")?;
+    ensure(
+        read(&foreign)?.iter().all(|&b| b == 0x5a),
+        "somebody else's disk was written",
+    )?;
+    change(&mut d, &first)?;
+    d.save(0)?;
+    d.say("a foreign disk is left alone, and the right one is known again at once");
+
+    let before = read(&second)?;
+    let theirs = d.bytes("memory_shelves", 0, 20);
+    change(&mut d, &second)?;
+    refused(&mut d, "other")?;
+    ensure(
+        read(&second)? == before,
+        "the other disk was written with the first one's shelves in mind",
+    )?;
+    ensure(
+        d.word("memory_kept") == 1 && d.bytes("memory_shelves", 0, 20) == theirs,
+        "the other disk's memory was not read",
+    )?;
+    let newest = usize::from(d.bytes("memory_copy", 0, 1)[0]);
+    d.save(0)?;
+    let after = read(&second)?;
+    let at = (build::SAVE_TRACK + newest * build::SONG_TRACKS) * adf::TRACK;
+    let copy = at..at + songs::FILE_BYTES;
+    ensure(
+        after[copy.clone()] == before[copy],
+        "the other disk's last save was overwritten",
+    )?;
+    d.say("another Pattern B disk shows its own shelves before anything is written to it");
     Ok(())
 }
 

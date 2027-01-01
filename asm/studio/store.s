@@ -176,6 +176,8 @@ open_shelf:
     bra say
 1:  lea m_reading,a0
     bsr busy
+    bsr same_disk
+    bne 9f
     lea memory_copy,a0
     moveq #0,d1
     move.b (a0,d5.w),d1
@@ -189,12 +191,15 @@ open_shelf:
     bsr shelf_track
     bsr fetch_song
     bra opened
+9:  rts
 
 save_shelf:
     lea m_writing,a0
     bsr busy
+    bsr same_disk
+    bne 9b
     bsr our_disk
-    bne 10f
+    bne disk_gone
     lea song_file,a0
     clr.l H_SUM(a0)
     addq.l #1,H_SERIAL(a0)
@@ -240,9 +245,6 @@ save_shelf:
     sf unsaved
     lea m_saved,a0
     bra say
-10: bsr drive_off
-    lea m_disk_gone,a0
-    bra say
 4:  lea memory_copy,a0
     move.b d6,(a0,d5.w)
 save_failed:
@@ -253,6 +255,50 @@ save_failed:
     cmpi.w #2,d0
     beq say
     lea m_write_bad,a0
+    bra say
+
+| What we know of the shelves belongs to the disk it was read from. If another went in,
+| read that one's memory and ask again. Z set when nothing changed; otherwise it has spoken.
+same_disk:
+    bsr drive_on
+    tst.b disk_changed
+    beq 9f
+    bsr our_disk
+    bne 8f
+    move.b memory_side,-(sp)
+    lea memory_end,a0
+    moveq #MEMORY_SIZE/2-1,d0
+1:  move.w -(a0),-(sp)
+    dbra d0,1b
+    bsr read_memory
+    sf disk_changed
+    move.l memory_serial,d0     | the same one back, perhaps with its tab closed?
+    cmp.l memory_serial-memory_block(sp),d0
+    bne 3f
+    move.l memory_sum,d0
+    cmp.l memory_sum-memory_block(sp),d0
+    bne 3f
+    lea memory_block,a0         | then what was learned since stays
+    moveq #MEMORY_SIZE/2-1,d0
+2:  move.w (sp)+,(a0)+
+    dbra d0,2b
+    move.b (sp)+,memory_side
+    moveq #0,d0
+    rts
+3:  lea MEMORY_SIZE+2(sp),sp
+    addq.w #1,memory_nights
+    st panel_dirty
+    bsr drive_off
+    lea m_other_disk,a0
+    bra 7f
+8:  bsr drive_off
+    lea m_disk_gone,a0
+7:  bsr say
+    moveq #1,d0
+9:  rts
+disk_gone:
+    bsr drive_off
+    lea m_disk_gone,a0
     bra say
 
 | Never write on somebody else's disk. Z set when the first factory song is where it belongs.
@@ -268,6 +314,8 @@ our_disk:
 
 | The ending keeps the night without being asked. A protected disk is no fault.
 keep_night:
+    bsr same_disk
+    bne 1f
     bsr our_disk
     bne 1f
     bsr write_memory
@@ -311,8 +359,9 @@ read_memory:
     bne 2b
     rts
 
-| Returns d0 as track_write does.
+| Returns d0 as track_write does. Serial and sum always name what is on the disk.
 write_memory:
+    move.l memory_sum,-(sp)
     addq.l #1,memory_serial
     clr.l memory_sum
     lea song_store,a0           | spare space for a whole track
@@ -338,10 +387,14 @@ write_memory:
     lea song_store,a0
     bsr track_write
     move.w (sp)+,d1
+    move.l (sp)+,memory_sum
     tst.w d0
-    bne 9f
+    bne 8f
     move.b d1,memory_side
-9:  rts
+    move.l song_store+4,memory_sum
+    rts
+8:  subq.l #1,memory_serial     | what is on the disk is still the one before
+    rts
 
 | The bank stores offsets. Turn them into addresses once.
 bind_instruments:

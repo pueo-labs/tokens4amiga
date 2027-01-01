@@ -25,6 +25,7 @@ frame_count: .space 2
 worst_line: .space 2
 head_cylinder: .space 2
 drive_running: .space 1
+disk_changed: .space 1        | another disk may have gone in since the shelves were read
 cop_low: .space 1
 scene_logo: .space 1
 loading: .space 1

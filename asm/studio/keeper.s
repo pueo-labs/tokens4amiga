@@ -171,7 +171,13 @@ keeper_keep:
 
 keeper_undo:
     tst.b can_unkeep
-    beq undo_edit
+    bne 1f
+    tst.w undo_count
+    bne undo_edit
+    tst.b large_undo
+    bne undo_all
+    bra undo_edit               | it says that nothing is left
+1:
     sf can_unkeep
     move.w keeper_place,d0
     addq.w #1,d0
