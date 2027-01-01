@@ -1,10 +1,16 @@
 # Tokens4Amiga
 
-68000 assembly language model and agent experiments for Amiga, with a Rust host toolkit.
+**New work for the Amiga 500, made with everything we know now.**
 
-**Status: silent Pattern B editor and Hunk inspector.** Native 68000 instructions edit four channel masks across eight rows. A Rust interpreter replays the packed program with simulated Shell calls. A real operating-system boot, Paula playback, inference and physical hardware remain unverified. This is independent homebrew, not affiliated with or endorsed by the hardware makers.
+In 1987 this machine turned people into artists. It had its own paint programs, its own musicians and a whole culture built on showing what it should not have been able to do. The chips have not changed since. What we can do with them has.
 
-The [roadmap](ROADMAP.md) orders the work from first real boot to physical hardware. Its background is in the [hardware budget](docs/hardware-budget.md), [model plan](docs/model-plan.md) and [prior art](docs/prior-art.md). The integer scorers in the companion programs use hand-set values. They are authored rules, not trained models.
+We can test thousands of versions of a routine, watch every cycle of the blitter, and spend hours of modern computing on a picture that appears in an instant. And we are building something few imagined for a 7 MHz computer: small agents with goals, tools and memories, running right there beside the music.
+
+We want you to say "wow, I had no idea it could do that", and then to keep it in the drive because you love it. Apps, games, instruments and the tools to make your own, in 68000 assembly, for a stock machine with 512 KiB and a floppy drive.
+
+**Where it is today.** Early, and honest about it. A silent Pattern B editor and four companion programs run as native 68000 code in a CPU replay. Real boot, Paula sound and physical hardware are next on the [roadmap](ROADMAP.md). Background: [design guide](docs/design-guide.md), [hardware budget](docs/hardware-budget.md), [model plan](docs/model-plan.md) and [prior art](docs/prior-art.md). The integer scorers in the companion programs use hand-set values. They are authored rules, not trained models.
+
+This is independent homebrew, not affiliated with or endorsed by the hardware makers.
 
 ## Build the first Pattern B editor
 
