@@ -60,7 +60,7 @@ fn inspect(path: &str) -> Result<(), String> {
 /// wav NAME | word LABEL | long LABEL. KEY is a libretro code or a single character.
 #[cfg(target_os = "linux")]
 fn play(script: &str, out: &str) -> Result<(), String> {
-    use a500::retro::{Machine, PUAE, STOCK_A500};
+    use a500::retro::{BENCH_512K, Machine, PUAE, STOCK_A500};
     let text = std::fs::read_to_string(script).map_err(|e| e.to_string())?;
     let disk = std::path::Path::new(out).join("disk.adf");
     std::fs::copy(build::IMAGE, &disk).map_err(|e| e.to_string())?;
@@ -68,7 +68,11 @@ fn play(script: &str, out: &str) -> Result<(), String> {
     // PATTERNB_OPTIONS="key=value,key=value" tries another machine profile.
     let extra = std::env::var("PATTERNB_OPTIONS").unwrap_or_default();
     options.splice(0..0, extra.split(',').filter_map(|o| o.split_once('=')));
-    let mut m = Machine::boot(PUAE, &disk, &options).map_err(|e| format!("{e:?}"))?;
+    let rom = if extra == "bench" { Some(build::bench_rom()?) } else { None };
+    if rom.is_some() {
+        options.splice(0..0, BENCH_512K.iter().copied());
+    }
+    let mut m = Machine::boot(PUAE, &disk, &options, rom.as_deref()).map_err(|e| format!("{e:?}"))?;
     let key = |s: &str| s.parse().ok().filter(|_| s.len() > 1).unwrap_or(u32::from(s.as_bytes()[0]));
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let parts: Vec<&str> = line.split_whitespace().collect();

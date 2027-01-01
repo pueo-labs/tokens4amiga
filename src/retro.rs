@@ -230,13 +230,30 @@ pub const STOCK_A500: &[(&str, &str)] = &[
     ("puae_physical_keyboard_pass_through", "enabled"),
 ];
 
+/// Changes that turn the profile above into the strict one: 512 KiB in all, no trapdoor memory,
+/// started by the bench ROM because this core's AROS ROM does not finish starting in that space.
+pub const BENCH_512K: &[(&str, &str)] =
+    &[("puae_kickstart", "auto"), ("puae_bogomem_size", "0")];
+
 impl Machine {
-    pub fn boot(core: &str, disk: &Path, options: &[(&str, &str)]) -> Result<Self, LoadError> {
+    /// `rom` is copied into a private system folder under the name this core looks for.
+    pub fn boot(
+        core: &str,
+        disk: &Path,
+        options: &[(&str, &str)],
+        rom: Option<&Path>,
+    ) -> Result<Self, LoadError> {
         if !Path::new(core).exists() {
             return Err(LoadError::Missing(format!("no emulator core at {core}")));
         }
         let directory = std::env::temp_dir().join(format!("patternb-{}", std::process::id()));
         std::fs::create_dir_all(&directory).map_err(|e| LoadError::Failed(e.to_string()))?;
+        if let Some(rom) = rom {
+            for name in ["kick33180.A500", "kick34005.A500"] {
+                std::fs::copy(rom, directory.join(name))
+                    .map_err(|e| LoadError::Failed(e.to_string()))?;
+            }
+        }
         let s = state();
         *s = State {
             wanted: options

@@ -177,7 +177,7 @@ panel_part:
     move.w #0x0023,(a1)+
     move.w #COLOR+4,(a1)+
     move.w #0x09bd,(a1)+
-    move.w #0xdd,d1             | dark border after the right edge
+    move.w #0xe1,d1             | dark border after the right edge
     bsr cop_wait
     CMOVE COLOR,0x0001
     rts
@@ -223,12 +223,12 @@ window_line:
     bsr scale_colour
     move.w #COLOR+2,(a1)+
     move.w d3,(a1)+
-    move.w #0x779,d3
+    move.w #0xca6,d3
     move.w d6,d1
     bsr scale_colour
     move.w #COLOR+2,(a1)+
     move.w d3,(a1)+
-    move.w #0xfd4,d3            | the mark beside a changed cell
+    move.w #0xca6,d3            | the mark beside a changed cell
     move.w d6,d1
     bsr scale_colour
     move.w #COLOR+2,(a1)+

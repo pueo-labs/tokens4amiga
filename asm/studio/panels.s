@@ -437,6 +437,8 @@ row_song:
     lea song_words,a0
     movea.l (a0,d0.w),a0
     move.w d5,d2
+    cmpi.w #6,d5
+    bcc add_text                | actions have no number beside them
     moveq #17,d1
     bsr add_padded
     move.w song_tempo,d0

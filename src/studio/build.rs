@@ -70,14 +70,36 @@ fn assemble(prefix: &[String], name: &str, base: usize) -> Result<(Vec<u8>, Stri
     let (source, object) = (format!("asm/studio/{name}.s"), format!("{DIR}/{name}.o"));
     let (elf, bin) = (format!("{DIR}/{name}.elf"), format!("{DIR}/{name}.bin"));
     run("as", &["-m68000", "--register-prefix-optional", "--fatal-warnings", "-o", &object, &source])?;
-    run("ld", &["-N", &format!("-Ttext={base:#x}"), "-o", &elf, &object])?;
+    let text = format!("-Ttext={base:#x}");
+    let mut link = vec!["-N", "--no-warn-rwx-segments", &text, "-o", &elf, &object];
+    if name == "benchrom" {
+        link.insert(1, "-Tbss=0x60000");
+    }
+    run("ld", &link)?;
     run("objcopy", &["-O", "binary", "-j", ".text", "-j", ".data", &elf, &bin])?;
     let symbols = run("nm", &["-n", &elf])?;
     Ok((fs::read(&bin).map_err(|e| e.to_string())?, symbols))
 }
 
+/// The bench ROM: original code standing in for a Kickstart, for tests only.
+pub fn bench_rom() -> Result<PathBuf, String> {
+    const SIZE: usize = 256 * 1024;
+    let (mut rom, _) = assemble(&toolchain()?, "benchrom", 0xfc_0000)?;
+    rom.resize(SIZE, 0);
+    // An A500 answers interrupt acknowledge cycles from the last sixteen bytes of its ROM.
+    for (n, vector) in rom[SIZE - 16..].chunks_exact_mut(2).zip(24u8..) {
+        n[1] = vector;
+    }
+    let path = Path::new(DIR).join("bench.rom");
+    fs::write(&path, rom).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
 /// Address of a label in the running program, for tests that watch the machine.
 pub fn symbol(name: &str) -> Result<usize, String> {
+    if let Some(hex) = name.strip_prefix('$') {
+        return usize::from_str_radix(hex, 16).map_err(|e| e.to_string());
+    }
     let text = fs::read_to_string(format!("{DIR}/kernel.sym")).map_err(|e| e.to_string())?;
     lookup(&text, name).ok_or_else(|| format!("no symbol {name}"))
 }

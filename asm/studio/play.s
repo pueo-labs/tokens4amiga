@@ -510,6 +510,12 @@ advance_row:
     beq 21f
     clr.b playing
     move.w #15,DMACON(a5)
+    lea channels,a1             | the lanterns settle on the water
+    moveq #3,d1
+20: clr.b C_LIVE(a1)
+    clr.w C_VOLUME(a1)
+    lea C_SIZE(a1),a1
+    dbra d1,20b
     rts
 21: move.w d1,song_place
     lea song_order,a1
