@@ -22,6 +22,8 @@ const ROUNDS: &[&[&str]] = &[
     &["morning", "shelves", "rogue"],
     &["fallback", "protected", "bad-boot"],
     &["bad-kernel", "bad-song", "swap"],
+    &["power-cut"],
+    &["after-cut"],
 ];
 
 enum Fault {
@@ -100,6 +102,8 @@ pub fn stage(name: &str) -> ExitCode {
         "fallback" => fallback(),
         "protected" => protected(),
         "swap" => swap(),
+        "power-cut" => power_cut(),
+        "after-cut" => after_cut(),
         "bad-boot" => damaged(name, 200, [255, 0, 0]),
         "bad-kernel" => damaged(name, 1024 + 9000, [170, 0, 0]),
         "bad-song" => bad_song(),
@@ -813,6 +817,65 @@ fn protected() -> Step {
     let (now, was) = (std::fs::read(&path), std::fs::read(build::IMAGE));
     ensure(now.ok() == was.ok(), "a protected disk was written")?;
     d.say("a write protected disk is refused with the song intact");
+    Ok(())
+}
+
+/// The plug is pulled while a second save is half written: keep the floppy as it was just then.
+fn power_cut() -> Step {
+    let path = shipped("power-cut")?;
+    let read = || std::fs::read(&path).map_err(|e| Fault::Fail(e.to_string()));
+    let keep = |name: &str, data: &[u8]| {
+        std::fs::write(Path::new(DIR).join(name), data).map_err(|e| Fault::Fail(e.to_string()))
+    };
+    let mut d = Desk::boot("power-cut", &path, Power::Bench, &[])?;
+    d.title()?;
+    d.desk()?;
+    d.stop()?;
+    // twice, so that the half written copy is one that held a good song
+    d.save(2)?;
+    d.save(2)?;
+    keep("power-cut.song", &d.song())?;
+    d.m.tap(key::ESCAPE);
+    d.m.tap(u32::from(b'q'));
+    let (before, serial) = (read()?, d.long("memory_serial"));
+    d.panel(6);
+    d.row(12)?;
+    d.m.tap(key::RETURN);
+    let copy = usize::from(d.bytes("memory_copy", 2, 1)[0]);
+    let target = (build::SAVE_TRACK + (4 + 1 - copy) * build::SONG_TRACKS) * adf::TRACK;
+    for _ in 0..1500 {
+        d.m.run(1);
+        let now = read()?;
+        let changed: Vec<usize> = (0..adf::TRACKS)
+            .filter(|t| {
+                now[t * adf::TRACK..][..adf::TRACK] != before[t * adf::TRACK..][..adf::TRACK]
+            })
+            .collect();
+        if !changed.is_empty() {
+            ensure(
+                changed == [target / adf::TRACK] && d.long("memory_serial") == serial,
+                format!("a save began by changing tracks {changed:?}"),
+            )?;
+            keep("cut.adf", &now)?;
+            d.say("switched off with one track of a save written");
+            return Ok(());
+        }
+    }
+    Err(Fault::Fail("the save never reached the disk".into()))
+}
+
+fn after_cut() -> Step {
+    let path = disk("after-cut", &Path::new(DIR).join("cut.adf"))?;
+    let mut d = Desk::boot("after-cut", &path, Power::Bench, &[])?;
+    d.title()?;
+    d.desk()?;
+    d.stop()?;
+    d.open(7)?;
+    let held = std::fs::read(Path::new(DIR).join("power-cut.song"))
+        .map_err(|e| Fault::Fail(e.to_string()))?;
+    ensure(d.song() == held, "the last whole save did not come back")?;
+    d.save(2)?;
+    d.say("after a cut in mid save the last whole save opens, and saving works again");
     Ok(())
 }
 
