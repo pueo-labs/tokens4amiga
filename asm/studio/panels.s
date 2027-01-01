@@ -457,8 +457,10 @@ row_song:
     addq.w #1,d0
     subq.w #1,d2
     beq add_number
+    move.w song_place,d1
+    lea song_order,a0
     moveq #0,d0
-    move.b play_pattern,d0
+    move.b (a0,d1.w),d0
     subq.w #1,d2
     beq add_number
     rts
