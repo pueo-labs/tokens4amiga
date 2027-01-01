@@ -374,7 +374,11 @@ key_space:
     bra after_transport
 1:  move.w play_row,edit_row
     bsr play_stop
+    tst.b armed
+    beq after_transport
     sf armed
+    lea m_disarmed,a0
+    bsr say
 after_transport:
     st status_dirty
     st panel_dirty
