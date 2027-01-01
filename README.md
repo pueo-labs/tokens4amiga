@@ -4,6 +4,8 @@
 
 **Status: silent Pattern B editor and Hunk inspector.** Native 68000 instructions edit four channel masks across eight rows. A Rust interpreter replays the packed program with simulated Shell calls. A real operating-system boot, Paula playback, inference and physical hardware remain unverified. This is independent homebrew, not affiliated with or endorsed by the hardware makers.
 
+The [roadmap](ROADMAP.md) orders the work from first real boot to physical hardware. Its background is in the [hardware budget](docs/hardware-budget.md), [model plan](docs/model-plan.md) and [prior art](docs/prior-art.md). The integer scorers in the companion programs use hand-set values. They are authored rules, not trained models.
+
 ## Build the first Pattern B editor
 
 Use a POSIX shell, Rust with rustfmt and Clippy, GNU binutils for the 68000 (Ubuntu package binutils-m68k-linux-gnu), cmp and sha256sum. Start at the repository root. No system media is needed for the CPU replay.
@@ -110,6 +112,8 @@ The A500 deserves a music tool that sounds and looks like an Amiga: colorful tra
 Rust packs a position-independent Hunk, inspects its memory budget and checks a CPU replay. A disk image with owned assets and a full-system replay remain planned. Verify the emulator and boot configuration with user-supplied system media. Never bundle Kickstart or Workbench.
 
 ## Build order
+
+The detailed milestones and their exit checks are in [ROADMAP.md](ROADMAP.md).
 
 1. Measure the platform’s real memory and timing envelope; boot a visible original screen and play one fully authored interaction, including cancel.
 2. Match the Rust reference on the target assembly kernels, verify packed weights, and generate one exact token from a real small checkpoint. A corrupted-weight or wrong-output fixture must fail.
