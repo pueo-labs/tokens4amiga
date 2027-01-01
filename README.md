@@ -117,3 +117,15 @@ Rust packs a position-independent Hunk, inspects its memory budget and checks a 
 4. Document a fresh checkout, first playable replay, and one modification from the starter. Publish a short capture, honest limits, and how to reproduce it. Real hardware and public ROM distribution are separate gates.
 
 References: [Commodore A500 service manual](https://amiga.net.au/files/Tech_Amiga/Commodore_Amiga_500_Technical_Manual.pdf) and [WinUAE](https://www.winuae.net/).
+
+## License and material scope
+
+Copyright (c) 2027 Nick Seal (Pueo Labs project).
+
+From this revision, the original assembly, Rust implementation, build/test source, and original written documentation owned by Nick Seal are available under the [Apache License 2.0](LICENSE). This grants no new rights in third-party material and does not withdraw any prior grant or change previous releases.
+
+Generated or imported assets, model weights and checkpoints, tokenizers, fixture data, fonts, graphics and music (including material embedded in source) are outside this new grant unless their rights are separately established. Existing upstream rights, license terms, and attribution continue to apply. Cargo license metadata identifies the original package code; publication, asset redistribution and binary release remain separate review gates.
+
+The generated SVG views in `docs/showcase/`, fixture data, tracker patterns and audio assets are not newly licensed as assets by this change. GNU binutils, WinUAE, the `m68000` replay dependency (MPL-2.0 as documented above), and Kickstart/Workbench media remain separate.
+
+Amiga and related platform names describe compatibility only. No endorsement or trademark permission is implied.
