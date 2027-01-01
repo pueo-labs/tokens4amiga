@@ -61,8 +61,10 @@ fn inspect(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Script lines: run N | tap KEY | down KEY | up KEY | move DX DY | click | shot NAME |
-/// wav NAME | word LABEL | long LABEL. KEY is a libretro code or a single character.
+/// Script lines: run N | tap KEY | chord KEY KEY | down KEY | up KEY | type LETTERS |
+/// move DX DY | click | rclick | eject | insert DISK | shot NAME | wav NAME | freeze FILE |
+/// thaw FILE | byte, word or long LABEL [OFFSET] | text LABEL SIZE | poke LABEL HEX.
+/// KEY is a libretro code or a single character.
 #[cfg(target_os = "linux")]
 fn play(script: &str, out: &str) -> Result<(), String> {
     use a500::retro::{BENCH_512K, Machine, PUAE, STOCK_A500};
@@ -99,17 +101,40 @@ fn play(script: &str, out: &str) -> Result<(), String> {
         match parts[0] {
             "run" => m.run(number(1) as u64),
             "tap" => m.tap(key(parts[1])),
+            "chord" => m.chord(key(parts[1]), key(parts[2])),
+            "type" => parts[1].bytes().for_each(|b| m.tap(u32::from(b))),
             "down" => m.key(key(parts[1]), true),
             "up" => m.key(key(parts[1]), false),
             "move" => {
                 m.mouse(number(1), number(2));
                 m.run(2);
             }
-            "click" => {
-                m.button(0, true);
+            "click" | "rclick" => {
+                let which = usize::from(parts[0] == "rclick");
+                m.button(which, true);
                 m.run(4);
-                m.button(0, false);
+                m.button(which, false);
                 m.run(4);
+            }
+            "eject" => println!("eject: {}", m.eject()),
+            "insert" => println!("insert: {}", m.insert(std::path::Path::new(parts[1]))),
+            "freeze" => {
+                let data = m.freeze().ok_or("the core cannot save its state")?;
+                std::fs::write(parts[1], data).map_err(|e| e.to_string())?;
+            }
+            "thaw" => {
+                let data = std::fs::read(parts[1]).map_err(|e| e.to_string())?;
+                m.run(1);
+                if !m.thaw(&data) {
+                    return Err(format!("{}: state refused", parts[1]));
+                }
+            }
+            "poke" => {
+                let at = build::symbol(parts[1])?;
+                let bytes: Result<Vec<u8>, _> = (0..parts[2].len() / 2)
+                    .map(|i| u8::from_str_radix(&parts[2][i * 2..i * 2 + 2], 16))
+                    .collect();
+                m.poke(at, &bytes.map_err(|e| e.to_string())?);
             }
             "shot" => m
                 .frame()

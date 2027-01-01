@@ -210,6 +210,7 @@ pub mod key {
     pub const RIGHT: u32 = 275;
     pub const LEFT: u32 = 276;
     pub const F1: u32 = 282;
+    pub const HELP: u32 = 315;
     pub const LSHIFT: u32 = 304;
     pub const LCTRL: u32 = 306;
 }
@@ -225,6 +226,9 @@ pub struct Machine {
     run: extern "C" fn(),
     memory: extern "C" fn(u32) -> *mut u8,
     memory_size: extern "C" fn(u32) -> usize,
+    state_size: extern "C" fn() -> usize,
+    store: extern "C" fn(*mut c_void, usize) -> bool,
+    recall: extern "C" fn(*const c_void, usize) -> bool,
     pub sample_rate: f64,
     pub frames: u64,
     pub directory: PathBuf,
@@ -349,6 +353,15 @@ impl Machine {
                 run: symbol!(c"retro_run", extern "C" fn()),
                 memory: symbol!(c"retro_get_memory_data", extern "C" fn(u32) -> *mut u8),
                 memory_size: symbol!(c"retro_get_memory_size", extern "C" fn(u32) -> usize),
+                state_size: symbol!(c"retro_serialize_size", extern "C" fn() -> usize),
+                store: symbol!(
+                    c"retro_serialize",
+                    extern "C" fn(*mut c_void, usize) -> bool
+                ),
+                recall: symbol!(
+                    c"retro_unserialize",
+                    extern "C" fn(*const c_void, usize) -> bool
+                ),
                 sample_rate: f64::from_bits(av[4]),
                 frames: 0,
                 directory,
@@ -416,6 +429,15 @@ impl Machine {
     }
     pub fn frame(&self) -> Frame {
         decode(state())
+    }
+    /// The whole machine as bytes, to skip a boot while working. None if the core cannot.
+    pub fn freeze(&self) -> Option<Vec<u8>> {
+        let mut data = vec![0u8; (self.state_size)()];
+        (self.store)(data.as_mut_ptr() as _, data.len()).then_some(data)
+    }
+    /// Go on from bytes that `freeze` gave. The machine must have run at least one frame.
+    pub fn thaw(&mut self, data: &[u8]) -> bool {
+        (self.recall)(data.as_ptr() as _, data.len())
     }
     pub fn take_audio(&mut self) -> Vec<i16> {
         std::mem::take(&mut state().audio)
