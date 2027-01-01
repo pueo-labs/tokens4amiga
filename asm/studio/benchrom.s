@@ -123,7 +123,7 @@ bss_start:
 frame_count: .space 2
 head_cylinder: .space 2
 drive_running: .space 2
-disk_changed: .space 1
+disk_changed: .space 2
 request: .space 64
 boot_track: .space 5632
 work_track: .space 5632
