@@ -158,13 +158,11 @@ head_line:
     add.w d2,d2
     lea voice_colours,a0
     move.w (a0,d2.w),d3
-    lea voice_dark,a0
-    move.w #COLOR,(a1)+
-    move.w (a0,d2.w),(a1)+
+    move.w #COLOR+4,(a1)+       | the scope reaches further left than the name
+    move.w d3,(a1)+
     move.w #COLOR+2,(a1)+
     move.w d3,(a1)+
-    move.w #COLOR+4,(a1)+
-    move.w d3,(a1)+
+    move.l #NULL_MOVE,(a1)+
     move.l #NULL_MOVE,(a1)+
     move.l #NULL_MOVE,(a1)+
     move.l #NULL_MOVE,(a1)+
@@ -250,7 +248,6 @@ window_line:
 
 voice_colours: .word 0xfb4,0xf7a,0x6cf,0x8d8
 voice_bright: .word 0xfe9,0xfbd,0xbef,0xcfb
-voice_dark: .word 0x012,0x013,0x012,0x013
 row_levels: .byte 5,8,10,12,14,15,16,15,14,12,10,8,5
     .balign 2
 
