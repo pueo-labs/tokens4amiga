@@ -36,6 +36,13 @@ disk_there:
     btst #2,CIAA_PRA
 1:  rts
 
+| After a failed try: Z set when the disk has come out. One that was changed is found again.
+pulled_out:
+    btst #2,CIAA_PRA
+    bne 1f
+    bra disk_there
+1:  rts
+
 drive_off:
     move.b #0xff,CIAB_PRB
     nop
@@ -154,7 +161,10 @@ read_again:
     tst.w d0
     beq read_ok
 read_failed:
+    bsr pulled_out
+    beq read_gone
     dbra d6,1f
+read_gone:
     moveq #1,d0
     bra read_ok
 1:  cmpi.w #2,d6
@@ -380,7 +390,10 @@ write_again:
     move.w d6,-(sp)
     bsr encode_track
     move.w (sp)+,d6
-3:  dbra d6,write_again
+3:  bsr pulled_out              | nobody waits for a disk that is not there
+    beq 5f
+    dbra d6,write_again
+5:
     moveq #1,d0
 write_out:
     addq.l #4,sp
