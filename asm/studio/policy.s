@@ -26,7 +26,8 @@
 .equ T_BACK, 13                 | take back the last step
 .equ T_HALF, 14                 | drums at half time
 .equ T_CLIMB, 15                | one bar of tune, moved by steps of the key
-.equ TOOLS, 16
+.equ T_REPLY, 16                | the tune answers the bass line with its own notes
+.equ TOOLS, 17
 
 | The context
 .equ K_BRIEF, 0                 | 0 answer, 1 break down, 2 lift, 3 turn over
@@ -70,20 +71,23 @@ policy_choose:
     moveq #0,d0
     move.b plans(pc,d2.w),d0
     beq 9b
-    lea parts(pc),a1
+    lea parts,a1
     move.w d0,d2
     add.w d2,d2
     adda.w (a1,d2.w),a1
-    | 3. Each take starts one further along the list of ideas for this part. The lists have
-    |    different lengths, and every eighth take shifts them against each other.
+    | 3. Each take starts one further along the list of ideas for this part. Every eight takes
+    |    some lists shift against the others. Each wish has lists of its own, in its own order,
+    |    so the same take of two wishes never starts from the same idea.
     moveq #0,d4
     move.b K_TAKE(a0),d4
+    moveq #0,d5
+    move.b (a1)+,d5             | how many ideas
+    moveq #0,d3
+    move.b (a1)+,d3             | does this list shift
     move.w d4,d2
     lsr.w #3,d2
     mulu d3,d2
     add.w d2,d4
-    moveq #0,d5
-    move.b (a1)+,d5             | how many ideas
     divu d5,d4
     swap d4
     | 4. From there, the first of the ideas you have let go least often.
@@ -107,46 +111,76 @@ policy_choose:
     lsr.w #2,d0
     rts
 
-.equ P_BEAT, 1
-.equ P_CHORDS, 2
-.equ P_CALL, 3
-.equ P_ANSWER, 4
-.equ P_TUNE, 5
-.equ P_END, 6
-.equ P_WALK, 7
-.equ P_HALF, 8
-.equ P_LOW_CALL, 9
-.equ P_LOW_ANSWER, 10
-.equ P_THIN, 11
-.equ P_TUNE_LOW, 12
-.equ P_TUNE_LIFT, 13
-.equ P_RISE, 14
-.equ P_TUNE_OVER, 15
+| Four wishes, four plans. What makes each one what it is called:
+|   ANSWER THE BASS     the bass line is laid down first, and the tune is made from it
+|   BREAK IT DOWN       half time and thinned out, the bass in long notes
+|   LIFT INTO B         a climbing tune over a leaping bass, then the rise
+|   TURN THE TUNE OVER  the tune comes first, upside down or backward, and the rest makes room
 plans:
-    .byte P_BEAT,P_CHORDS,P_CALL,P_ANSWER,P_TUNE,P_END,P_WALK,0
-    .byte P_CHORDS,P_HALF,P_LOW_CALL,P_LOW_ANSWER,P_THIN,P_TUNE_LOW,P_WALK,0
-    .byte P_BEAT,P_CHORDS,P_CALL,P_ANSWER,P_TUNE_LIFT,P_RISE,P_WALK,0
-    .byte P_BEAT,P_CHORDS,P_CALL,P_ANSWER,P_TUNE_OVER,P_END,P_WALK,0
-| How many ideas, then each as tool times four plus its way. The first is the one to open with.
+    .byte P_CHORDS_A,P_CALL_A,P_ANSWER_A,P_REPLY,P_BEAT_A,P_END_A,P_WALK_A,0
+    .byte P_CHORDS_D,P_HALF_D,P_CALL_D,P_ANSWER_D,P_THIN_D,P_TUNE_D,P_WALK_D,0
+    .byte P_BEAT_L,P_CHORDS_L,P_CALL_L,P_ANSWER_L,P_TUNE_L,P_RISE_L,P_WALK_L,0
+    .byte P_CHORDS_T,P_TUNE_T,P_BEAT_T,P_CALL_T,P_ANSWER_T,P_END_T,0,0
+| How many ideas, whether the list shifts, then each idea as tool times four plus its way.
 parts:
-    .word 0,part_beat-parts,part_chords-parts,part_call-parts,part_answer-parts,part_tune-parts
-    .word part_end-parts,part_walk-parts,part_half-parts,part_low_call-parts
-    .word part_low_answer-parts,part_thin-parts,part_low-parts,part_lift-parts,part_rise-parts
-    .word part_over-parts
-part_beat: .byte 4,T_BEAT*4,T_BEAT*4+2,T_BEAT*4+1,T_BEAT*4+3
-part_chords: .byte 4,T_HARMONY*4,T_HARMONY*4+3,T_HARMONY*4+1,T_HARMONY*4+2
-part_call: .byte 3,T_CALL*4,T_CALL*4+3,T_CALL*4+2
-part_answer: .byte 3,T_ANSWER*4+1,T_ANSWER*4,T_ANSWER*4+3
-part_tune: .byte 9,T_ECHO*4,T_CLIMB*4+2,T_TURN*4,T_ECHO*4+2,T_CLIMB*4,T_TURN*4+2
-    .byte T_ECHO*4+3,T_CLIMB*4+3,T_ECHO*4+1
-part_end: .byte 5,T_FILL*4,T_FILL*4+2,T_SWELL*4+1,T_FILL*4+1,T_FILL*4+3
-part_walk: .byte 4,T_WALK*4,T_WALK*4+1,T_WALK*4+3,T_WALK*4+2
-part_half: .byte 4,T_HALF*4,T_HALF*4+1,T_HALF*4+2,T_HALF*4+3
-part_low_call: .byte 2,T_CALL*4+2,T_CALL*4
-part_low_answer: .byte 3,T_ANSWER*4+2,T_ANSWER*4+1,T_ANSWER*4
-part_thin: .byte 4,T_THIN*4,T_THIN*4+1,T_THIN*4+2,T_THIN*4+3
-part_low: .byte 7,T_ECHO*4,T_CLIMB*4+1,T_TURN*4+1,T_ECHO*4+3,T_TURN*4+3,T_ECHO*4+1,T_CLIMB*4+3
-part_lift: .byte 7,T_CLIMB*4,T_TURN*4,T_CLIMB*4+2,T_ECHO*4+2,T_TURN*4+1,T_CLIMB*4+3,T_ECHO*4
-part_rise: .byte 4,T_SWELL*4,T_FILL*4,T_SWELL*4+1,T_FILL*4+2
-part_over: .byte 4,T_TURN*4,T_TURN*4+2,T_TURN*4+1,T_TURN*4+3
+    .word 0
+.macro PART name
+.equ P_\name, (.-parts)/2
+    .word part_\name-parts
+.endm
+    PART CHORDS_A
+    PART CALL_A
+    PART ANSWER_A
+    PART REPLY
+    PART BEAT_A
+    PART END_A
+    PART WALK_A
+    PART CHORDS_D
+    PART HALF_D
+    PART CALL_D
+    PART ANSWER_D
+    PART THIN_D
+    PART TUNE_D
+    PART WALK_D
+    PART BEAT_L
+    PART CHORDS_L
+    PART CALL_L
+    PART ANSWER_L
+    PART TUNE_L
+    PART RISE_L
+    PART WALK_L
+    PART CHORDS_T
+    PART TUNE_T
+    PART BEAT_T
+    PART CALL_T
+    PART ANSWER_T
+    PART END_T
+| Chords, call and answer are Latin squares: in any row, four wishes name four different ways.
+part_CHORDS_A: .byte 4,0,T_HARMONY*4,T_HARMONY*4+3,T_HARMONY*4+1,T_HARMONY*4+2
+part_CHORDS_D: .byte 4,0,T_HARMONY*4+3,T_HARMONY*4,T_HARMONY*4+2,T_HARMONY*4+1
+part_CHORDS_L: .byte 4,0,T_HARMONY*4+1,T_HARMONY*4+2,T_HARMONY*4,T_HARMONY*4+3
+part_CHORDS_T: .byte 4,0,T_HARMONY*4+2,T_HARMONY*4+1,T_HARMONY*4+3,T_HARMONY*4
+part_CALL_A: .byte 3,0,T_CALL*4,T_CALL*4+3,T_CALL*4+1
+part_CALL_D: .byte 2,0,T_CALL*4+2,T_CALL*4
+part_CALL_L: .byte 3,0,T_CALL*4+3,T_CALL*4+1,T_CALL*4+2
+part_CALL_T: .byte 3,0,T_CALL*4+1,T_CALL*4+2,T_CALL*4+3
+part_ANSWER_A: .byte 3,0,T_ANSWER*4+3,T_ANSWER*4+1,T_ANSWER*4
+part_ANSWER_D: .byte 3,0,T_ANSWER*4+2,T_ANSWER*4+1,T_ANSWER*4
+part_ANSWER_L: .byte 3,0,T_ANSWER*4+1,T_ANSWER*4+3,T_ANSWER*4+2
+part_ANSWER_T: .byte 3,0,T_ANSWER*4+2,T_ANSWER*4,T_ANSWER*4+1
+part_REPLY: .byte 4,1,T_REPLY*4,T_REPLY*4+1,T_REPLY*4+2,T_REPLY*4+3
+part_TUNE_D: .byte 7,0,T_ECHO*4,T_CLIMB*4+1,T_ECHO*4+3,T_ECHO*4+2,T_CLIMB*4+3,T_ECHO*4+1,T_CLIMB*4
+part_TUNE_L: .byte 7,0,T_CLIMB*4,T_CLIMB*4+2,T_ECHO*4+2,T_CLIMB*4+3,T_ECHO*4,T_CLIMB*4+1,T_ECHO*4+3
+part_TUNE_T: .byte 4,1,T_TURN*4,T_TURN*4+2,T_TURN*4+1,T_TURN*4+3
+part_BEAT_A: .byte 4,1,T_BEAT*4,T_BEAT*4+2,T_BEAT*4+1,T_BEAT*4+3
+part_BEAT_L: .byte 4,1,T_BEAT*4+2,T_BEAT*4+3,T_BEAT*4,T_BEAT*4+1
+part_BEAT_T: .byte 5,0,T_HALF*4+3,T_BEAT*4+1,T_HALF*4,T_BEAT*4+2,T_HALF*4+1
+part_HALF_D: .byte 4,1,T_HALF*4,T_HALF*4+1,T_HALF*4+2,T_HALF*4+3
+part_THIN_D: .byte 4,0,T_THIN*4,T_THIN*4+1,T_THIN*4+2,T_THIN*4+3
+part_END_A: .byte 5,0,T_FILL*4+2,T_FILL*4+3,T_SWELL*4+1,T_FILL*4,T_FILL*4+1
+part_END_T: .byte 4,0,T_FILL*4+3,T_FILL*4+1,T_FILL*4,T_FILL*4+2
+part_RISE_L: .byte 4,0,T_SWELL*4,T_FILL*4,T_SWELL*4+1,T_FILL*4+2
+part_WALK_A: .byte 4,0,T_WALK*4+1,T_WALK*4+2,T_WALK*4,T_WALK*4+3
+part_WALK_D: .byte 4,0,T_WALK*4+2,T_WALK*4+3,T_WALK*4+1,T_WALK*4
+part_WALK_L: .byte 4,0,T_WALK*4,T_WALK*4+1,T_WALK*4+3,T_WALK*4+2
     .balign 2

@@ -594,7 +594,7 @@ refuse:
     lea n_unknown,a0
     bra give_up
 
-tool_roles: .byte 0,1,2,2,3,4,4,0,1,2,4,0,0,0,1,4
+tool_roles: .byte 0,1,2,2,3,4,4,0,1,2,4,0,0,0,1,4,4
     .balign 2
 
 | d7 = tool. d0 = the voice it writes, or minus when it works on several.
@@ -946,6 +946,7 @@ tool_table:
     .word tool_harmony-tool_table, tool_turn-tool_table, tool_echo-tool_table, tool_thin-tool_table
     .word tool_fill-tool_table, tool_walk-tool_table, tool_swell-tool_table, tool_mend_key-tool_table
     .word tool_mend_clash-tool_table, tool_back-tool_table, tool_half-tool_table, tool_climb-tool_table
+    .word tool_reply-tool_table
 tool_none:
     rts
 
@@ -1511,24 +1512,24 @@ tool_walk:
     moveq #0,d3
     move.b (a1,d0.w),d3
     andi.w #127,d3              | the step we are walking to
+    lea walk_tries(pc),a1       | the way asked for, then others, until one agrees with the chords
     move.w tool_shape,d0
+    add.w d0,d0
+    adda.w d0,a1
+3:  moveq #0,d0
+    move.b (a1)+,d0
+    move.b (a1)+,d6             | 1 from below, -1 from above
+    ext.w d6
+    beq tool_none               | nothing fits: leave the bass alone
+    move.w d0,d7
     mulu #3,d0
     lea walk_ways(pc),a2
     adda.w d0,a2
     moveq #0,d5
     move.b 2(a2),d5
-    moveq #1,d6                 | from below, or from above in the second way
-    cmpi.w #1,tool_shape
-    bne 3f
-    moveq #-1,d6
-    move.w d3,d0                | and whichever way there is room
-    add.w d5,d0
-    cmp.b scale_size,d0
-    ble 4f
-    moveq #1,d6
-3:  cmp.w d5,d3
-    bgt 4f
-    moveq #-1,d6
+    bsr walk_fits
+    bne 3b
+    move.w d7,tool_shape        | what was done is what is said
 4:  muls d6,d5
     sub.w d5,d3
     clr.w d2                    | B's bass sound, no effect
@@ -1557,6 +1558,165 @@ tool_walk:
     cmpi.w #ROWS,d4
     bne 5b
     rts
+
+walk_tries:                     | shape and direction, from the entry for the shape asked for on
+    .byte 0,1, 1,-1, 2,1, 3,1, 3,-1, 0,1, 1,-1, 2,1, 2,-1, 0,0
+    .balign 2
+| d3 = the step we walk to, d5 = how many steps, d6 = direction, a2 = first row and rows between.
+| Z set when the piano has room and no step rubs against the chord that sounds there.
+walk_fits:
+    movem.l d2-d7/a0-a1,-(sp)
+    move.w d5,d7
+    muls d6,d5
+    move.w d3,d4
+    sub.w d5,d4                 | the first step
+    cmpi.w #1,d4
+    blt 8f
+    cmp.b scale_size,d4
+    bgt 8f
+    moveq #0,d5
+    move.b (a2),d5              | row
+1:  lea scale_notes,a0
+    moveq #0,d0
+    move.b (a0,d4.w),d0
+    bsr chord_rub
+    bne 8f
+    add.w d6,d4
+    moveq #0,d0
+    move.b 1(a2),d0
+    add.w d0,d5
+    subq.w #1,d7
+    bne 1b
+    moveq #0,d0
+    bra 9f
+8:  moveq #1,d0
+9:  movem.l (sp)+,d2-d7/a0-a1
+    rts
+| d0 = note, d5 = row of the draft. Z clear when it is a half step from the root, third or fifth
+| of the chord that sounds there and is none of them itself.
+chord_rub:
+    movem.l d1-d6/a0-a2,-(sp)
+    move.w d0,d4
+    lea patterns+DRAFT*PATTERN_BYTES,a2
+    lsl.w #4,d5
+    adda.w d5,a2
+    moveq #0,d1
+    move.b voice_for+ROLE_CHORD,d1
+    lsl.w #2,d1
+    adda.w d1,a2
+    lsr.w #4,d5
+1:  move.l (a2),d2
+    bsr pitched
+    bne 2f
+    lea -16(a2),a2
+    dbra d5,1b
+    bra 7f                      | no chord yet
+2:  sub.w d0,d4
+    addi.w #48,d4
+    ext.l d4
+    divu #12,d4
+    swap d4                     | half steps above the root
+    swap d2
+    lea rub_minor(pc),a0
+    cmpi.b #9,d2                | the one major chord sound
+    bne 3f
+    lea rub_major(pc),a0
+3:  tst.b (a0,d4.w)
+    bra 9f
+7:  moveq #0,d0
+9:  movem.l (sp)+,d1-d6/a0-a2
+    rts
+rub_minor: .byte 0,1,1,0,1,0,1,0,1,0,0,1
+rub_major: .byte 0,1,0,1,0,1,1,0,1,0,0,1
+    .balign 2
+
+| ---- The tune answers the bass ----
+| What it says comes from the bass line of this draft: the bar before, the half bar before, or
+| one beat before. Where the bass has the word the tune is still.
+tool_reply:
+    moveq #0,d0                 | the sound the tune has
+    bsr tune_source
+    beq 9f
+1:  move.l (a0),d2
+    bsr pitched
+    bne 2f
+    lea 16(a0),a0
+    bra 1b                      | there is a note: tune_source looked
+2:  andi.l #0x00ff0000,d2
+    move.l d2,d6
+    sf borrowed
+    moveq #0,d4                 | row
+    moveq #0,d3                 | pivot of the mirror
+    lea reply_ways(pc),a2
+    move.w tool_shape,d0
+    add.w d0,d0
+    adda.w d0,a2
+3:  move.b (a2),d0              | does the tune speak on this row
+    and.b d4,d0
+    bne 4f
+    cmpi.w #3,tool_shape
+    beq 4f
+    moveq #0,d2                 | no: stop what was sounding, then rest
+    moveq #15,d0
+    cmpi.w #1,tool_shape
+    bne 31f
+    moveq #7,d0
+31: and.w d4,d0
+    bne 7f
+    move.l #NOTE_OFF<<24,d2
+    moveq #0,d3
+    bra 7f
+4:  moveq #0,d2
+    moveq #0,d0
+    move.b 1(a2),d0             | rows back to the bass it answers
+    move.w d4,d1
+    sub.w d0,d1
+    bmi 7f
+    lsl.w #4,d1
+    lea patterns+DRAFT*PATTERN_BYTES,a0
+    adda.w d1,a0
+    moveq #0,d1
+    move.b voice_for+ROLE_BASS,d1
+    lsl.w #2,d1
+    move.l (a0,d1.w),d2
+    bsr pitched
+    bne 5f
+    moveq #0,d2
+    bra 7f
+5:  cmpi.w #2,tool_shape
+    bne 6f
+    lea note_degree,a0          | upside down, around its first note
+    move.b (a0,d0.w),d1
+    andi.w #127,d1
+    tst.w d3
+    bne 51f
+    move.w d1,d3
+51: neg.w d1
+    add.w d3,d1
+    add.w d3,d1
+    bsr fit_degree
+6:  cmpi.w #13,d0               | up into the tune's own octaves
+    bcc 61f
+    addi.w #12,d0
+    bra 6b
+61: move.l d6,d2
+    bsr set_note
+7:  move.w d4,d0
+    moveq #0,d1
+    move.b voice_for+ROLE_LEAD,d1
+    bsr draft_put
+    addq.w #1,d4
+    cmpi.w #ROWS,d4
+    bne 3b
+    moveq #0,d4
+8:  move.w d4,d0
+    bsr settle
+    addq.w #8,d4
+    cmpi.w #ROWS,d4
+    bne 8b
+9:  rts
+reply_ways: .byte 16,16, 8,8, 16,16, 0,4
+    .balign 2
 
 | The wind takes the tune's place: for the last bar, or its second half.
 tool_swell:
@@ -2161,6 +2321,7 @@ tool_words:                     | four ways to each tool
     .long tw4a,tw4b,tw4c,tw4d, tw5a,tw5b,tw5c,tw5d, tw6a,tw6b,tw6c,tw6d, tw7a,tw7b,tw7c,tw7d
     .long tw8a,tw8b,tw8c,tw8d, tw9a,tw9b,tw9c,tw9d, twaa,twab,twaa,twab, twb,twb,twb,twb
     .long twc,twc,twc,twc, twd,twd,twd,twd, twea,tweb,twec,twed, twfa,twfb,twfc,twfd
+    .long twga,twgb,twgc,twgd
 tw0: .asciz "DONE\t"
 tw1a: .asciz "KEEP THE BEAT\tA'S DRUMS CARRY ACROSS"
 tw1b: .asciz "CHANGE THE BEAT\tA'S DRUMS, THEN B'S LAST TWO BARS"
@@ -2179,14 +2340,14 @@ tw4b: .asciz "HARMONY\tA'S LAST TWO BARS, THEN B'S FIRST"
 tw4c: .asciz "HARMONY\tA AND B TAKE TURNS, BAR BY BAR"
 tw4d: .asciz "HARMONY\tA'S FIRST TWO BARS, THEN B'S LAST"
 tw_held: .asciz "A'S CHORDS, TO AGREE WITH THE VOICE YOU HOLD"
-tw5a: .asciz "TURN OVER\tA'S TUNE MIRRORED, THEN B'S AND ITS MIRROR"
+tw5a: .asciz "TURN OVER\tA'S TUNE MIRRORED, THEN B'S AND A SOFT MIRROR"
 tw5b: .asciz "TURN OVER\tEVERY BAR OF THE TUNE MIRRORED"
 tw5c: .asciz "TURN ROUND\tA'S TUNE BACKWARD, THEN B'S FORWARD"
 tw5d: .asciz "TURN BOTH\tA'S TUNE BACKWARD AND MIRRORED, THEN B'S"
 tw6a: .asciz "ECHO\tONE BAR OF TUNE, THEN THE SAME BAR SOFTLY, TWICE"
 tw6b: .asciz "ECHO\tTHE SECOND BARS OF THE TUNE, EACH THEN SOFTLY"
-tw6c: .asciz "ECHO\tA THEN B, EACH ANSWERED A THIRD HIGHER"
-tw6d: .asciz "ECHO\tHALF BARS OF TUNE, EACH ANSWERED AT ONCE"
+tw6c: .asciz "ECHO\tA THEN B, EACH ANSWERED SOFTLY, A THIRD HIGHER"
+tw6d: .asciz "ECHO\tHALF BARS OF TUNE, EACH ANSWERED SOFTLY AT ONCE"
 tw7a: .asciz "THIN\tTHE BEATS ALONE, THEN EVERY SECOND STEP"
 tw7b: .asciz "THIN\tDRUMS ON THE BEATS ALONE"
 tw7c: .asciz "THIN\tEVERY SECOND STEP, THEN THE BEATS ALONE"
@@ -2196,7 +2357,7 @@ tw8b: .asciz "FILL\tFOUR GROWING LOW DRUMS INTO B"
 tw8c: .asciz "FILL\tFOUR SNARES ACROSS THE BEAT INTO B"
 tw8d: .asciz "STOP\tONE SNARE, THEN A HOLE BEFORE B"
 tw9a: .asciz "WALK\tFOUR STEPS OF THE KEY TO B'S FIRST BASS NOTE"
-tw9b: .asciz "WALK\tFOUR STEPS, FROM ABOVE IF THE PIANO HAS ROOM"
+tw9b: .asciz "WALK\tFOUR STEPS FROM ABOVE TO B'S FIRST BASS NOTE"
 tw9c: .asciz "WALK\tTWO LATE STEPS TO B'S FIRST BASS NOTE"
 tw9d: .asciz "WALK\tFOUR SLOW STEPS THROUGH THE LAST BAR"
 twaa: .asciz "SWELL\tWIND RISES THROUGH THE LAST BAR"
@@ -2212,6 +2373,10 @@ twfa: .asciz "CLIMB\tA'S FIRST BAR, A STEP HIGHER EVERY TIME"
 twfb: .asciz "CLIMB DOWN\tA'S FIRST BAR, A STEP LOWER EVERY TIME"
 twfc: .asciz "CLIMB\tB'S TUNE COMES CLOSER STEP BY STEP"
 twfd: .asciz "LEAP\tA'S TUNE, A THIRD UP, THEN B'S COMING HOME"
+twga: .asciz "REPLY\tBARS 2 AND 4 SAY THE BASS LINE BACK, HIGH UP"
+twgb: .asciz "REPLY\tHALF A BAR OF BASS, THEN THE TUNE SAYS IT BACK"
+twgc: .asciz "REPLY\tBARS 2 AND 4 SAY THE BASS LINE UPSIDE DOWN"
+twgd: .asciz "FOLLOW\tTHE TUNE PLAYS THE BASS LINE ONE BEAT LATER"
 n_cells: .asciz "  CELLS: "
 n_busy: .asciz "THE KEEPER HAS THE PEN. ESC STOPS IT."
 n_needless: .asciz "LOOKED, AND LEFT IT AS IT WAS."
