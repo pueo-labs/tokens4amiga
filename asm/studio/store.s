@@ -86,12 +86,34 @@ adopt_song:
     move.b song_order,play_pattern
     bsr keeper_reset
     bsr span_for_song
-    bsr forget_edits
+    bsr history_reset
+    sf mark_kind
+    sf past_end
+    clr.b home_last             | whoever read it from a shelf says so afterwards
+    clr.b home_shelves
+    tst.l song_header+H_ID
+    bne 2f
+    bsr new_id
+    move.l d0,song_header+H_ID
+2:  bsr find_voices
     st view_pattern
     st status_dirty
     st panel_dirty
-    sf can_unkeep
     bra draw_heads
+
+| d0 = a number no other song on this desk is likely to have. Never 0.
+new_id:
+    move.w VHPOSR(a5),d0        | the moment a hand pressed the key
+    swap d0
+    move.w frame_count,d0
+    add.l memory_serial,d0
+    ror.l #5,d0
+    addq.w #7,id_salt
+    add.w id_salt,d0
+    add.w memory_nights,d0
+    bne 1f
+    addq.w #1,d0
+1:  rts
 
 | Each song may carry its own loudness for each sound.
 song_volumes:
@@ -118,18 +140,28 @@ busy:                           | a0 = words to show while the disk turns
 open_factory:                   | d5 = 0 or 1
     lea m_reading,a0
     bsr busy
+    bsr same_disk
+    bne 9f
     move.w d5,d0
     mulu #SONG_TRACKS,d0
     addi.w #FACTORY_TRACK,d0
     bsr fetch_song
 opened:
-    bsr drive_off
     tst.w d0
     bne 1f
+    bsr drive_off
     bsr adopt_song
     lea m_loaded,a0
     bra say
-1:  lea m_read_bad,a0
+1:  bsr disk_there
+    beq no_disk
+    bsr drive_off
+    lea m_read_bad,a0
+    bra say
+9:  rts
+no_disk:
+    bsr drive_off
+    lea m_no_disk,a0
     bra say
 
 open_blank:
@@ -143,19 +175,65 @@ open_blank:
     move.w #6,H_SPEED(a0)
     move.w #1,H_LENGTH(a0)
     move.w #1,H_PATTERNS(a0)
-    lea H_TITLE(a0),a1
-    lea d_blank+2,a0
-    moveq #20,d1
-2:  move.b (a0)+,d0
-    bne 3f
-    subq.l #1,a0
-    moveq #32,d0
-3:  move.b d0,(a1)+
-    subq.w #1,d1
-    bne 2b
+    bsr new_id
+    move.l d0,song_store+H_ID
+    bsr new_name
     bsr adopt_song
     lea m_blank,a0
     bra say
+
+| A name for a new song, from two short lists, that none of the shelves has. d0 = its id.
+new_name:
+    movem.l d2-d4/a2,-(sp)
+    move.l d0,d4
+    swap d4
+    eor.w d0,d4
+1:  lea song_store+H_TITLE,a1
+    move.w d4,d0
+    lea name_first(pc),a0
+    bsr name_word
+    move.b #32,(a1)+
+    move.w d4,d0
+    lsr.w #4,d0
+    lea name_second(pc),a0
+    bsr name_word
+2:  cmpa.l #song_store+H_TITLE+20,a1
+    bcc 3f
+    move.b #32,(a1)+
+    bra 2b
+3:  lea memory_shelves,a2
+    moveq #3,d3
+4:  lea song_store+H_TITLE,a0
+    movea.l a2,a1
+    moveq #19,d2
+5:  cmpm.b (a0)+,(a1)+
+    bne 6f
+    dbra d2,5b
+    addi.w #17,d4               | taken: another pair
+    bra 1b
+6:  lea 20(a2),a2
+    dbra d3,4b
+    movem.l (sp)+,d2-d4/a2
+    rts
+name_word:                      | a0 = sixteen words that end in zero, d0 = which
+    andi.w #15,d0
+1:  subq.w #1,d0
+    bmi 3f
+2:  tst.b (a0)+
+    bne 2b
+    bra 1b
+3:  move.b (a0)+,d0
+    beq 4f
+    move.b d0,(a1)+
+    bra 3b
+4:  rts
+name_first:
+    .ascii "AMBER\0SLOW\0QUIET\0COPPER\0SECOND\0LATE\0PAPER\0BLUE\0"
+    .ascii "HOLLOW\0SMALL\0SILVER\0FAR\0WARM\0HIDDEN\0LONG\0BRIGHT\0"
+name_second:
+    .ascii "HARBOUR\0SIGNAL\0FERRY\0WINDOW\0TIDE\0LANTERN\0AVENUE\0RAIN\0"
+    .ascii "ANCHOR\0STAIRS\0MORNING\0RADIO\0CRANE\0CORNER\0LETTER\0CROSSING\0"
+    .balign 2
 
 | d5 = shelf. d0 = first track of its copy number d1.
 shelf_track:
@@ -184,13 +262,24 @@ open_shelf:
     bsr shelf_track
     bsr fetch_song
     tst.w d0
-    beq opened
+    beq 2f
     lea memory_copy,a0          | the newest is hurt: the one before it may not be
     moveq #1,d1
     sub.b (a0,d5.w),d1
     bsr shelf_track
     bsr fetch_song
-    bra opened
+2:  move.w d5,-(sp)
+    move.w d0,-(sp)
+    bsr opened
+    move.w (sp)+,d0
+    movem.w (sp)+,d5
+    bne 9f
+| The song on the desk and shelf d5 now hold the same. Keeps d0.
+at_home:
+    move.b d5,home_last
+    addq.b #1,home_last
+    bset d5,home_shelves
+    st panel_dirty
 9:  rts
 
 save_shelf:
@@ -225,31 +314,52 @@ save_shelf:
     addq.w #1,d3
     lea 5632(a2),a2
     dbra d2,2b
-    | now, and only now, point the shelf at it
+    | now, and only now, point the shelf at it. If that cannot be written, the shelf in
+    | memory goes back to what the disk still says.
     lea memory_copy,a0
     move.b (a0,d5.w),d6
     move.b d4,(a0,d5.w)
+    lea memory_ids,a2
+    move.w d5,d0
+    lsl.w #2,d0
+    adda.w d0,a2
+    move.l (a2),-(sp)
+    move.l song_header+H_ID,(a2)
     move.w d5,d0
     mulu #20,d0
-    lea memory_shelves,a1
-    adda.w d0,a1
-    lea song_header+H_TITLE,a0
-    moveq #19,d0
-3:  move.b (a0)+,(a1)+
+    lea memory_shelves,a3
+    adda.w d0,a3
+    lea 20(a3),a1
+    moveq #4,d0
+3:  move.l -(a1),-(sp)
     dbra d0,3b
+    movem.l song_header+H_TITLE,d0-d4
+    movem.l d0-d4,(a3)
     bsr write_memory
     tst.w d0
     bne 4f
+    lea 24(sp),sp
     bsr drive_off
-    st panel_dirty
+    bsr at_home
     sf unsaved
     lea m_saved,a0
+    cmpi.b #KEEPER_OFFER,keeper_state
+    bne say
+    lea m_saved_draft,a0
     bra say
-4:  lea memory_copy,a0
+4:  movem.l (sp)+,d1-d4/a1
+    movem.l d1-d4/a1,(a3)
+    move.l (sp)+,(a2)
+    lea memory_copy,a0
     move.b d6,(a0,d5.w)
+    st panel_dirty
 save_failed:
     move.w d0,-(sp)
-    bsr drive_off
+    bsr disk_there
+    bne 5f
+    addq.l #2,sp
+    bra no_disk
+5:  bsr drive_off
     move.w (sp)+,d0
     lea m_protected,a0
     cmpi.w #2,d0
@@ -260,7 +370,11 @@ save_failed:
 | What we know of the shelves belongs to the disk it was read from. If another went in,
 | read that one's memory and ask again. Z set when nothing changed; otherwise it has spoken.
 same_disk:
-    bsr drive_on
+    bsr disk_there
+    bne 1f
+    lea m_no_disk,a0
+    bra 6f
+1:
     tst.b disk_changed
     beq 9f
     bsr our_disk
@@ -286,13 +400,17 @@ same_disk:
     moveq #0,d0
     rts
 3:  lea MEMORY_SIZE+2(sp),sp
+    clr.b home_last             | the song on the desk came from no shelf of this disk
+    clr.b home_shelves
     addq.w #1,memory_nights
     st panel_dirty
     bsr drive_off
     lea m_other_disk,a0
     bra 7f
-8:  bsr drive_off
-    lea m_disk_gone,a0
+8:  lea m_disk_gone,a0
+6:  move.l a0,-(sp)
+    bsr drive_off
+    movea.l (sp)+,a0
 7:  bsr say
     moveq #1,d0
 9:  rts

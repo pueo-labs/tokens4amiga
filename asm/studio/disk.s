@@ -21,6 +21,21 @@ drive_on:
     dbra d0,1b
 9:  rts
 
+| Is there a disk? The change line goes low when one comes out and stays low until the head
+| is stepped with a disk in the drive. Z set when the drive is empty.
+disk_there:
+    bsr drive_on
+    btst #2,CIAA_PRA
+    bne 1f
+    st disk_changed
+    bclr #1,CIAB_PRB            | one step inward, and the head must find its place again
+    bsr step_once
+    move.w #-1,head_cylinder
+    move.w #280,d0
+    bsr wait_lines
+    btst #2,CIAA_PRA
+1:  rts
+
 drive_off:
     move.b #0xff,CIAB_PRB
     nop

@@ -506,6 +506,12 @@ impl Song {
         out[18..20].copy_from_slice(&(self.patterns.len() as u16).to_be_bytes());
         out[20..40].fill(b' ');
         out[20..20 + self.title.len()].copy_from_slice(self.title.as_bytes());
+        // A number that stays with the song, so a shelf can tell it from others of its name.
+        let id = self
+            .title
+            .bytes()
+            .fold(0x5042u32, |n, b| n.wrapping_mul(31).wrapping_add(b.into()));
+        out[88..92].copy_from_slice(&id.to_be_bytes());
         out[128..128 + self.order.len()].copy_from_slice(&self.order);
         let mut at = 1024;
         for p in &self.patterns {

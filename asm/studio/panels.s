@@ -9,9 +9,9 @@ panel_row_ok:
     btst d0,d1
     rts
 panel_rows:                     | bit n = row n
-    .word 0b0011111101100000    | keeper: 5 6 8..13
+    .word 0b0111111101100000    | keeper: 5 6 8..14
     .word 0b1111111111111110    | sounds
-    .word 0b0000111111111100    | song: 2..11
+    .word 0b1101111111111100    | song: 2..12 14 15
     .word 0b0011110111111100    | disk: 2..8 10..13
     .word 0
 | Rows whose value moves left and right.
@@ -50,14 +50,12 @@ panel_key:
     move.w d7,d0
     subq.w #1,d0
     cmpi.w #4,d0
-    bcc 9f
+    bcc type_from_panel
     bra hold_voice
 1:  moveq #1,d2                 | down
     bra 6f
 2:  moveq #-1,d2
-6:  cmpi.w #PANEL_HELP,panel
-    beq 9f
-    move.w panel_row,d0
+6:  move.w panel_row,d0
 7:  add.w d2,d0
     andi.w #15,d0
     bsr panel_row_ok
@@ -72,15 +70,18 @@ panel_key:
 5:  bsr panel_do
     bra draw_panel
 9:  rts
-type_from_panel:                | the piano still answers from the sounds panel
-    cmpi.w #PANEL_SOUNDS,panel
-    bne 9b
+type_from_panel:                | the piano answers from every panel, but writes only in the pattern
     move.w d7,d0
     bsr key_to_note
-    bmi 9b
+    lea m_panel_key,a0
+    bmi say
+    lea m_too_high,a0
+    beq say
     move.w sound,d1
     move.w edit_voice,d2
-    bra play_note
+    bsr play_note
+    lea m_panel_note,a0
+    bra say
 
 | ---- Left and right ----
 panel_adjust:                   | d0 = -1 or 1
@@ -93,75 +94,95 @@ adjust_table:
     .word adjust_keeper-adjust_table, adjust_sound-adjust_table, adjust_song-adjust_table
     .word adjust_none-adjust_table, adjust_none-adjust_table
 adjust_none:
-    rts
+    lea m_no_sides,a0
+    bra say
+no_further:
+    lea m_no_further,a0
+    bra say
 adjust_sound:
     move.w panel_row,d0
     move.w d0,sound
+    bsr keep_voice
     subq.w #1,d0
     mulu #I_SIZE,d0
     lea instruments+I_VOLUME,a0
-    adda.l d0,a0
-    move.b (a0),d1
+    move.b (a0,d0.l),d1
     add.b d6,d6
     add.b d6,d1
-    bmi 9f
+    bmi no_further
     cmpi.b #64,d1
-    bhi 9f
-    move.b d1,(a0)
+    bhi no_further
+    moveq #STEP_SONG,d0
+    bsr snap_head
     lea song_header+H_VOLUMES-1,a0
     move.w sound,d0
     addq.b #1,d1
     move.b d1,(a0,d0.w)
-    st unsaved
-9:  st status_dirty
-    rts
+    bsr close_step
+    bra song_volumes
 adjust_song:
-    sf can_unkeep
     st status_dirty
     move.w panel_row,d0
     subq.w #2,d0
     bne 1f
-    move.w song_tempo,d0        | tempo
-    add.w d6,d0
-    cmpi.w #60,d0
-    bcs 9b
-    cmpi.w #220,d0
-    bhi 9b
-    st unsaved
-    move.w d0,song_header+H_TEMPO
+    move.w song_header+H_TEMPO,d1 | tempo
+    add.w d6,d1
+    cmpi.w #60,d1
+    bcs no_further
+    cmpi.w #220,d1
+    bhi no_further
+    moveq #STEP_SONG,d0
+    bsr snap_head
+    move.w d1,song_header+H_TEMPO
+    bsr close_step
+    move.w d1,d0
     bra set_tempo
 1:  subq.w #1,d0
     bne 2f
-    move.b song_speed,d0        | ticks a row
-    add.b d6,d0
-    cmpi.b #2,d0
-    bcs 9b
-    cmpi.b #15,d0
-    bhi 9b
-    st unsaved
-    move.b d0,song_speed
-    move.b d0,song_header+H_SPEED+1
+    move.w song_header+H_SPEED,d1 | ticks a row
+    add.w d6,d1
+    cmpi.w #2,d1
+    bcs no_further
+    cmpi.w #15,d1
+    bhi no_further
+    moveq #STEP_SONG,d0
+    bsr snap_head
+    move.w d1,song_header+H_SPEED
+    bsr close_step
+    move.b d1,song_speed
     rts
 2:  subq.w #1,d0
     bne 3f
     move.w song_place,d0        | move through the song
     add.w d6,d0
-    bmi 9b
+    lea m_first_place,a0
+    bmi say
+    lea m_last_place,a0
     cmp.w song_length,d0
-    bcc 9b
+    bcc say
     bra go_to_place
 3:  subq.w #1,d0
-    bne 9b
+    bne adjust_none
+    bsr may_write
+    bne no_write
     move.w song_place,d1        | another pattern here
     lea song_order,a0
     move.b (a0,d1.w),d0
     add.b d6,d0
-    bmi 9b
+    bmi 4f
     cmp.b song_header+H_PATTERNS+1,d0
-    bcc 9b
-    st unsaved
-    move.b d0,(a0,d1.w)
+    bcc 4f
+    move.w d0,d2
+    moveq #STEP_SONG,d0
+    bsr snap_head
+    move.b d2,(a0,d1.w)
+    bsr close_step
     bra go_to_place_now
+4:  lea m_one_pattern,a0
+    cmpi.w #1,song_header+H_PATTERNS
+    beq say
+    lea m_no_pattern,a0
+    bra say
 
 | d0 = place. Look at it, and if the song is playing, play it.
 go_to_place:
@@ -174,7 +195,7 @@ go_to_place_now:
     cmpi.b #PLAY_PLACE,playing
     bne 1f
     bsr play_stop
-1:  bsr forget_edits
+1:  sf past_end
     bsr sync_view
     st status_dirty
     st panel_dirty
@@ -192,7 +213,7 @@ do_table:
     .word do_disk-do_table, adjust_none-do_table
 do_sound:
     move.w d5,sound
-    st status_dirty
+    bsr keep_voice
     moveq #13,d0                | a middle C, or the beat's natural pitch
     move.w d5,d1
     bsr role_of
@@ -206,31 +227,37 @@ do_sound:
     move.w edit_voice,d2
     bra play_note
 do_song:
-    sf can_unkeep
     subq.w #6,d5
     bmi 9f
     add.w d5,d5
     move.w song_actions(pc,d5.w),d5
     jmp song_actions(pc,d5.w)
-9:  rts
+9:  lea m_sides,a0
+    bra say
 song_actions:
     .word insert_place-song_actions, remove_place-song_actions, clone_pattern-song_actions
     .word clear_pattern-song_actions, start_rename-song_actions, key_song-song_actions
+    .word key_here-song_actions, 9b-song_actions, undo_any-song_actions, redo_any-song_actions
 
 insert_place:
+    bsr may_write
+    bne no_write
+    lea m_long,a0
+    cmpi.w #64,song_length
+    bcc say
+    moveq #STEP_SONG,d0
+    bsr snap_head
     move.w song_place,d1
     lea song_order,a0
     move.b (a0,d1.w),d0
-| d0 = pattern to put after the current place. d0 = 0 on return if there was no room.
+    bsr insert_pattern
+    bsr close_step
+    lea m_inserted,a0
+    bra say
+| d0 = pattern to put after the current place. The caller has made sure of the room.
 insert_pattern:
+    lea song_order,a0
     move.w song_length,d1
-    cmpi.w #64,d1
-    bcs 1f
-    lea m_long,a0
-    bsr say
-    moveq #0,d0
-    rts
-1:  lea song_order,a0
     move.w song_place,d2
     addq.w #1,d2
 2:  cmp.w d2,d1
@@ -239,21 +266,20 @@ insert_pattern:
     subq.w #1,d1
     bra 2b
 3:  move.b d0,(a0,d2.w)
-    st unsaved
     addq.w #1,song_length
     move.w d2,d0
-    bsr go_to_place
-    moveq #1,d0
-    rts
+    bra go_to_place
 
 remove_place:
-    cmpi.w #1,song_length
-    bhi 1f
+    bsr may_write
+    bne no_write
     lea m_short,a0
-    bra say
-1:  lea song_order,a0
+    cmpi.w #1,song_length
+    bls say
+    moveq #STEP_SONG,d0
+    bsr snap_head
+    lea song_order,a0
     move.w song_place,d0
-    st unsaved
     subq.w #1,song_length
 2:  cmp.w song_length,d0
     bcc 3f
@@ -261,27 +287,52 @@ remove_place:
     addq.w #1,d0
     bra 2b
 3:  clr.b (a0,d0.w)
+    bsr close_step
     move.w song_place,d0
     cmp.w song_length,d0
     bcs 4f
     subq.w #1,d0
-4:  bra go_to_place
+4:  bsr go_to_place
+    lea m_removed,a0
+    bra say
 
-| A new pattern number in d0, or minus when all are used.
-new_pattern:
-    moveq #0,d0
-    st unsaved
-    move.b song_header+H_PATTERNS+1,d0
+| A free pattern: the next number, or once all are taken one that is blank and has no place.
+| d0 = its number, or minus.
+free_pattern:
+    movem.l d1-d2/a0,-(sp)
+    move.w song_header+H_PATTERNS,d0
     cmpi.w #SONG_PATTERNS,d0
-    bcc 1f
-    addq.b #1,song_header+H_PATTERNS+1
-    lea song_header+H_KEPT,a0
-    clr.b (a0,d0.w)
-    rts
-1:  lea m_full,a0
-    bsr say
+    bcs 9f
+    moveq #SONG_PATTERNS-1,d0
+1:  lea song_order,a0
+    move.w song_length,d1
+    subq.w #1,d1
+2:  cmp.b (a0)+,d0
+    beq 4f
+    dbra d1,2b
+    move.w d0,d2
+    bsr pattern_cells
+    move.w d2,d0
+    move.w #PATTERN_BYTES/4-1,d1
+3:  tst.l (a0)+
+    bne 4f
+    dbra d1,3b
+    bra 9f
+4:  dbra d0,1b
     moveq #-1,d0
+9:  movem.l (sp)+,d1-d2/a0
     rts
+| Take it. d0 as above.
+new_pattern:
+    bsr free_pattern
+    tst.w d0
+    bmi 9f
+    cmp.w song_header+H_PATTERNS,d0
+    bcs 1f
+    addq.w #1,song_header+H_PATTERNS
+1:  lea song_header+H_KEPT,a0
+    clr.b (a0,d0.w)
+9:  rts
 
 | Copy pattern d1 over pattern d0.
 copy_pattern:
@@ -307,31 +358,48 @@ wipe_pattern:
     rts
 
 clone_pattern:
-    bsr new_pattern
+    bsr may_write
+    bne no_write
+    bsr free_pattern
+    lea m_full,a0
     tst.w d0
-    bmi 9f
-    moveq #0,d1
-    move.b play_pattern,d1
-    bsr copy_pattern
-    move.w song_place,d1
+    bmi say
+    move.l d0,-(sp)
+    moveq #STEP_SONG,d0
+    bsr snap_song
+    move.l (sp)+,d0
+    bsr new_pattern
+    move.w song_place,d2
     lea song_order,a0
-    move.b d0,(a0,d1.w)
-    bra go_to_place_now
-9:  rts
+    moveq #0,d1
+    move.b (a0,d2.w),d1
+    bsr copy_pattern
+    lea song_header+H_KEPT,a1   | a copy of a kept bridge is one too
+    move.b (a1,d1.w),(a1,d0.w)
+    move.b d0,(a0,d2.w)
+    bsr close_step
+    bsr go_to_place_now
+    lea m_cloned,a0
+    bra say
 clear_pattern:
+    bsr may_write
+    bne no_write
+    moveq #STEP_SONG,d0
+    bsr snap_pattern
     moveq #0,d0
     move.b play_pattern,d0
-    bsr remember_all
-    bsr wipe_pattern
-    bra redraw_pattern
+    cmpi.w #SONG_PATTERNS,d0
+    bcc 1f
+    lea song_header+H_KEPT,a0   | an empty pattern is nobody's bridge
+    clr.b (a0,d0.w)
+1:  bsr wipe_pattern
+    bsr close_step
+    bsr redraw_pattern
+    lea m_cleared,a0
+    bra say
 
 | ---- Drawing ----
-draw_panel:
-    lea ui_mark+PANEL_Y*80+PANEL_COL-1,a0
-    moveq #28,d0
-    move.w #128,d1
-    bsr blit_clear
-    bsr blit_wait
+draw_panel:                     | line over line, never blank in between
     clr.w d5                    | row
 1:  bsr line_start
     move.w panel,d1
@@ -346,8 +414,9 @@ draw_panel:
     lea line_buffer,a0
     lea ui_mark,a1
     moveq #PANEL_COL+1,d0
+    moveq #80,d3
     move.w d5,-(sp)
-    bsr print
+    bsr print_pad
     move.w (sp)+,d5
     addq.w #1,d5
     cmpi.w #16,d5
@@ -421,12 +490,18 @@ row_sounds:
 
 row_help:
     lea p_help,a0
-    move.w d5,d0
+    tst.b help_page
+    beq 1f
+    lea p_help2,a0
+1:  move.w d5,d0
     beq add_text
     subq.w #1,d0
     mulu #HELP_LINE,d0
     lea help_lines,a0
-    adda.w d0,a0
+    tst.b help_page
+    beq 2f
+    lea help_lines2,a0
+2:  adda.w d0,a0
     bra add_text
 
 row_song:
@@ -434,8 +509,8 @@ row_song:
     beq 1f
     cmpi.w #1,d0
     beq song_strip
-    cmpi.w #11,d0
-    bhi 2f
+    cmpi.w #13,d0
+    beq 2f
     subq.w #2,d0
     add.w d0,d0
     add.w d0,d0
@@ -446,11 +521,11 @@ row_song:
     bcc add_text                | actions have no number beside them
     moveq #17,d1
     bsr add_padded
-    move.w song_tempo,d0
+    move.w song_header+H_TEMPO,d0
     subq.w #2,d2
     beq add_number
     moveq #0,d0
-    move.b song_speed,d0
+    move.b song_header+H_SPEED+1,d0
     subq.w #1,d2
     beq add_number
     move.w song_place,d0
@@ -466,9 +541,7 @@ row_song:
     rts
 1:  lea p_song,a0
     bra add_text
-2:  cmpi.w #13,d5
-    bne 9b
-    moveq #0,d0                 | say when a kept bridge is under the needle
+2:  moveq #0,d0                 | say when a kept bridge is under the needle
     move.b play_pattern,d0
     lea song_header+H_KEPT,a0
     cmpi.w #SONG_PATTERNS,d0
@@ -478,9 +551,8 @@ row_song:
     lea s_bridge,a0
     bra add_text
 song_words:
-    .long s_tempo, s_speed, s_place, s_pattern, s_insert, s_remove, s_clone, s_clear, s_rename, h_song
-h_song: .asciz "PLAY FROM HERE"
-    .balign 2
+    .long s_tempo, s_speed, s_place, s_pattern, s_insert, s_remove, s_clone, s_clear, s_rename
+    .long s_top, s_here, s_bridge, s_undo, s_redo
 | The places around the needle, seven of them.
 song_strip:
     move.w song_place,d3
@@ -511,7 +583,7 @@ row_disk:
     move.w d5,d0
     beq 1f
     cmpi.w #2,d0
-    bcs 9f
+    bcs 6f
     cmpi.w #8,d0
     bhi 5f
     lea d_open,a0
@@ -533,8 +605,19 @@ row_disk:
     bra add_text
 4:  subq.w #1,d0
     bra shelf_name
+6:  lea d_unsaved,a0            | the line under the heading
+    tst.b unsaved
+    bne add_text
+    lea d_all_saved,a0
+    tst.b home_last
+    bne add_text
+    rts
+7:  lea d_quick,a0
+    bra add_text
 5:  cmpi.w #10,d0
     bcs 9f
+    cmpi.w #15,d0
+    beq 7b
     cmpi.w #13,d0
     bhi 9f
     lea d_save,a0
@@ -585,21 +668,28 @@ will_lose:
     bcc 1f
     lea m_sure_open,a0
     tst.b unsaved
-    rts
+    bne 9f
+    lea m_sure_draft,a0
+    cmpi.b #KEEPER_OFFER,keeper_state
+    beq 8f
+7:  moveq #0,d0
+9:  rts
 1:  move.w d5,d0
     subi.w #10,d0
+    move.w d0,d1
     mulu #20,d0
     lea memory_shelves,a1
-    adda.w d0,a1
-    tst.b (a1)
-    beq 9f
-    lea song_header+H_TITLE,a0
-    moveq #19,d0
-2:  cmpm.b (a0)+,(a1)+
-    bne 3f
-    dbra d0,2b
-    moveq #0,d0
-9:  rts
-3:  lea m_sure_save,a0
-    moveq #1,d0
+    tst.b (a1,d0.w)
+    beq 9b
+    btst d1,home_shelves        | what lies there grew into the song on the desk
+    bne 7b
+    lea m_sure_save,a0
+    lsl.w #2,d1
+    lea memory_ids,a1
+    move.l (a1,d1.w),d0
+    beq 8f
+    cmp.l song_header+H_ID,d0
+    bne 8f
+    lea m_sure_version,a0
+8:  moveq #1,d0
     rts

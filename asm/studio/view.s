@@ -152,7 +152,7 @@ head_line:
     bsr cop_wait
     CMOVE COLOR,0x0012
     CMOVE COLOR+4,0x0012
-    move.l #NULL_MOVE,(a1)+
+    CMOVE COLOR+2,0x089a        | the row step, over the row numbers
     moveq #0,d5
 1:  move.w d5,d2
     add.w d2,d2
@@ -625,6 +625,7 @@ full_cell:                      | d5 = cell, d4 = mark or 0
 
 | Ask for every row to be drawn again, nearest the needle first.
 redraw_pattern:
+    st heads_dirty
     lea row_dirty,a0
     moveq #ROWS/4-1,d0
 1:  move.l #0x01010101,(a0)+

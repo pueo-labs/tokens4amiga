@@ -2,7 +2,6 @@
 | Pattern 26 is only the tail of the song file; the keeper works beyond it.
 .equ DRAFT, 27
 .equ BACKUP, 28
-.equ UNDO_SLOTS, 64
 
 .equ PANEL_KEEPER, 0
 .equ PANEL_SOUNDS, 1
@@ -44,6 +43,7 @@ sync_view:
 2:  cmp.b view_pattern,d0
     beq 1f
     move.b d0,view_pattern
+    sf past_end
     bsr redraw_pattern
     st status_dirty
     st panel_dirty
@@ -58,10 +58,17 @@ desk_step:
     tst.b playing
     beq 1f
     move.w play_row,edit_row
+    cmpi.b #1,mark_kind         | the needle has left the anchor behind
+    bne 1f
+    sf mark_kind
 1:  move.w edit_row,d0
     cmp.w status_row,d0
     beq 2f
     st status_dirty
+    move.b mark_kind,d0
+    or.b mark_drawn,d0
+    beq 2f
+    bsr draw_cursor
 2:  bsr keeper_step
     moveq #6,d6
     bsr draw_waiting
@@ -70,7 +77,11 @@ desk_step:
     beq 3f
     sf status_dirty
     bsr draw_status
-3:  tst.b panel_dirty
+3:  tst.b heads_dirty
+    beq 31f
+    sf heads_dirty
+    bsr draw_heads
+31: tst.b panel_dirty
     beq 4f
     sf panel_dirty
     bsr draw_panel
@@ -108,9 +119,17 @@ draw_status:
     move.w edit_row,status_row
     bsr line_start
     lea song_header+H_TITLE,a0
-    moveq #20,d1
+    tst.b renaming
+    beq 0f
+    lea rename_text,a0
+0:  moveq #20,d1
     bsr add_title
-    move.b #32,(a2)+
+    tst.b renaming
+    beq 22f
+    move.w rename_at,d0
+    lea line_buffer,a0
+    move.b #'_',(a0,d0.w)
+22: move.b #32,(a2)+
     cmpi.b #DRAFT,play_pattern
     bne 1f
     lea t_draft_name,a0
@@ -181,8 +200,19 @@ add_title:                      | d1 characters, stored without an ending zero
     bne add_title
     rts
 
-| Names over the four voices, from what each one actually plays.
+| Names over the four voices, from what each one plays, with the sound the hand will write.
 draw_heads:
+    bsr line_start
+    move.b #'+',(a2)+           | rows the cursor moves after each cell
+    move.w edit_step,d0
+    bsr add_number
+    clr.b (a2)+
+    lea line_buffer,a0
+    lea ui_text,a1
+    moveq #2,d0
+    moveq #5,d3
+    moveq #PANEL_Y,d1
+    bsr print_pad
     moveq #0,d7
 1:  lea t_muted,a0
     move.w d7,d0
@@ -205,7 +235,16 @@ draw_heads:
     subq.w #1,d0
     beq 2f
     lea t_tune,a0
-2:  move.w d7,d0
+2:  bsr line_start
+    moveq #8,d1
+    bsr add_padded
+    lea song_voices,a0
+    move.b (a0,d7.w),d0
+    bsr hex_digit
+    move.b d0,(a2)+
+    clr.b (a2)+
+    lea line_buffer,a0
+    move.w d7,d0
     mulu #12,d0
     addq.w #6,d0
     move.w d0,d3
@@ -244,6 +283,13 @@ voice_role_in:                  | d0 = pattern
 | A solid box on the needle row in the mark plane; text over it turns dark.
 draw_cursor:
     movem.l d2-d7,-(sp)
+    move.b mark_kind,d0
+    or.b mark_drawn,d0
+    beq 0f
+    bsr draw_mark
+    tst.b mark_kind
+    bne 22f
+0:
     lea ui_mark+MIDDLE_Y*80,a0
     moveq #7,d1
 1:  moveq #12,d0
@@ -252,7 +298,7 @@ draw_cursor:
     dbra d0,2b
     lea 80(a0),a0
     dbra d1,1b
-    tst.b panel_focus
+22: tst.b panel_focus
     bne 9f
     move.w edit_voice,d0
     mulu #12,d0
@@ -287,6 +333,8 @@ desk_keys:
 
 desk_key:
     move.w d0,d7
+    cmpi.w #0x60,d7             | shift, control and their neighbours do nothing alone
+    bcc 9b
     cmpi.w #0x44,d7
     beq 0f
     sf sure_of                  | any other key withdraws a half-given yes
@@ -306,85 +354,87 @@ desk_key:
     jmp (a0)
 1:  cmpi.w #0x5f,d7
     beq key_help
-    cmpi.w #0x40,d7
-    beq key_space
     tst.b key_down+0x63
     bne control_key
+    cmpi.w #0x40,d7
+    beq key_space
     tst.b panel_focus
     bne panel_key
-    cmpi.w #0x45,d7
-    beq key_escape
-    cmpi.w #0x4c,d7
-    beq key_up
-    cmpi.w #0x4d,d7
-    beq key_right_or_down
-    cmpi.w #0x4e,d7
-    beq key_right
-    cmpi.w #0x4f,d7
-    beq key_left
-    cmpi.w #0x42,d7
-    beq key_tab
-    cmpi.w #0x44,d7
-    beq key_arm
-    cmpi.w #0x46,d7
-    beq key_delete
-    cmpi.w #0x41,d7
-    beq key_backspace
-    cmpi.w #0x1a,d7
-    beq key_octave_down
-    cmpi.w #0x1b,d7
-    beq key_octave_up
-    cmpi.w #0x0b,d7
-    beq key_sound_down
-    cmpi.w #0x0c,d7
-    beq key_sound_up
-    bra type_cell
+    lea pattern_keys(pc),a0
+2:  move.w (a0)+,d0
+    bmi type_cell
+    move.w (a0)+,d1
+    cmp.w d0,d7
+    bne 2b
+    jmp pattern_keys(pc,d1.w)
+pattern_keys:
+    .word 0x45,key_escape-pattern_keys, 0x4c,key_up-pattern_keys
+    .word 0x4d,key_go_down-pattern_keys, 0x4e,key_right-pattern_keys
+    .word 0x4f,key_left-pattern_keys, 0x42,key_tab-pattern_keys
+    .word 0x44,key_return-pattern_keys, 0x46,key_delete-pattern_keys
+    .word 0x41,key_backspace-pattern_keys, 0x1a,key_octave_down-pattern_keys
+    .word 0x1b,key_octave_up-pattern_keys, 0x0b,key_sound_down-pattern_keys
+    .word 0x0c,key_sound_up-pattern_keys, -1
 
 function_keys:
     .word key_song-function_keys, key_loop-function_keys, key_keeper-function_keys
     .word key_sounds-function_keys, key_songdesk-function_keys, key_disk-function_keys
-    .word key_switch-function_keys, key_context-function_keys, key_nothing-function_keys
+    .word key_switch-function_keys, key_context-function_keys, key_here-function_keys
     .word key_perform-function_keys
-key_nothing:
-    rts
 
-key_song:
-    move.w song_place,d0
-    lea song_order,a0
-    move.b (a0,d0.w),play_pattern
+key_song:                       | F1: from the top of the song
+    clr.w song_place
+    move.b song_order,play_pattern
     sf play_once
     moveq #PLAY_SONG,d0
     moveq #0,d1
-    bsr play_start
-    bra after_transport
-key_loop:
+    lea m_from_top,a0
+    bra start_playing
+key_loop:                       | F2: this pattern, round and round
     moveq #PLAY_LOOP,d0
     moveq #0,d1
-    bsr play_start
-    bra after_transport
-key_space:
+    lea m_looping,a0
+    bra start_playing
+key_here:                       | F9: from the row under the cursor
+    lea m_playing,a0
+    tst.b playing
+    bne say
+    move.w edit_row,d1
+    lea m_from_here,a0
+    bra play_this
+key_space:                      | play this place from its first row, or stop
     tst.b playing
     bne 1f
-    moveq #PLAY_LOOP,d0         | carry on from the cursor
-    move.w edit_row,d1
+    moveq #0,d1
+    lea m_from_place,a0
+play_this:
+    moveq #PLAY_LOOP,d0
     cmpi.b #DRAFT,play_pattern
-    beq 2f
+    beq start_playing
     moveq #PLAY_SONG,d0
-2:  bsr play_start
+start_playing:                  | d0 = how, d1 = first row, a0 = words
+    sf past_end
+    bsr play_start
+    bsr say
     bra after_transport
 1:  move.w play_row,edit_row
     bsr play_stop
+    lea m_stopped,a0
     tst.b armed
-    beq after_transport
+    beq 2f
     sf armed
     lea m_disarmed,a0
-    bsr say
+2:  bsr say
 after_transport:
     st status_dirty
     st panel_dirty
     rts
 
-key_arm:
+key_return:
+    tst.b key_down+0x60
+    bne row_in
+    tst.b key_down+0x61
+    bne row_in
     not.b armed
     lea m_armed,a0
     tst.b armed
@@ -394,79 +444,185 @@ key_arm:
     bra say
 
 key_escape:
+    tst.b mark_kind
+    bne unmark
+    cmpi.w #PANEL_HELP,panel
+    beq close_help
     bra keeper_cancel
 
+| Up and down. While music plays the needle leads.
 key_up:
+    bsr row_step
+    neg.w d1
+    bra 1f
+key_go_down:
+    bsr row_step
+1:  lea m_needle,a0
     tst.b playing
-    bne 9f
-    move.w edit_row,d0
-    moveq #1,d1
-    bsr 5f
-    sub.w d1,d0
-    andi.w #ROWS-1,d0
-    move.w d0,edit_row
-9:  rts
-5:  tst.b key_down+0x60         | shift moves a beat
-    bne 6f
-    tst.b key_down+0x61
-    beq 7f
-6:  moveq #4,d1
-7:  rts
-key_right_or_down:
-    tst.b playing
-    bne 9b
-    move.w edit_row,d0
-    moveq #1,d1
-    bsr 5b
-    add.w d1,d0
-    andi.w #ROWS-1,d0
-    move.w d0,edit_row
+    bne say
+    add.w edit_row,d1
+    andi.w #ROWS-1,d1
+    move.w d1,edit_row
+    sf past_end
     rts
+row_step:                       | d1 = rows to go: shift moves a beat
+    moveq #1,d1
+    tst.b key_down+0x60
+    bne 1f
+    tst.b key_down+0x61
+    beq 2f
+1:  moveq #4,d1
+2:  rts
 key_right:
     addq.w #1,edit_field
     cmpi.w #5,edit_field
-    bne 1f
+    bne draw_cursor
     clr.w edit_field
-    addq.w #1,edit_voice
-    andi.w #3,edit_voice
-1:  bra draw_cursor
+    moveq #1,d0
+    bra next_voice
 key_left:
     subq.w #1,edit_field
-    bpl 1f
+    bpl draw_cursor
     move.w #4,edit_field
-    subq.w #1,edit_voice
-    andi.w #3,edit_voice
-1:  bra draw_cursor
+    moveq #-1,d0
+    bra next_voice
 key_tab:
+    clr.w edit_field
     moveq #1,d0
     tst.b key_down+0x60
-    beq 1f
+    beq next_voice
     moveq #-1,d0
-1:  add.w d0,edit_voice
+next_voice:
+    add.w d0,edit_voice
     andi.w #3,edit_voice
-    clr.w edit_field
+    sf past_end
+    bsr use_voice
     bra draw_cursor
 
+| ---- Each voice remembers its sound and its octave ----
+use_voice:
+    movem.l d0-d1/a0,-(sp)
+    move.w edit_voice,d1
+    moveq #0,d0
+    lea song_voices,a0
+    move.b (a0,d1.w),d0
+    move.w d0,sound
+    lea voice_octave,a0
+    move.b (a0,d1.w),d0
+    move.w d0,octave
+    st status_dirty
+    movem.l (sp)+,d0-d1/a0
+    rts
+keep_voice:
+    movem.l d1/a0,-(sp)
+    move.w edit_voice,d1
+    lea song_voices,a0
+    move.b sound+1,(a0,d1.w)
+    lea voice_octave,a0
+    move.b octave+1,(a0,d1.w)
+    st status_dirty
+    st heads_dirty
+    movem.l (sp)+,d1/a0
+    rts
+| A song that names no sounds for its voices gets them from its cells: what each voice plays
+| most, a kick where it drums, and the usual seats where it rests.
+find_voices:
+    movem.l d2-d7/a2-a4,-(sp)
+    moveq #0,d7
+1:  lea line_buffer,a3          | sixteen counters
+    moveq #15,d0
+2:  clr.w (a3)+
+    dbra d0,2b
+    lea line_buffer,a3
+    lea patterns,a0
+    move.w d7,d0
+    lsl.w #2,d0
+    lea 1(a0,d0.w),a0
+    move.w #SONG_PATTERNS*ROWS-1,d1
+3:  moveq #0,d0
+    move.b (a0),d0
+    add.w d0,d0
+    addq.w #1,(a3,d0.w)
+    lea 16(a0),a0
+    dbra d1,3b
+    lea usual_sounds(pc),a0
+    moveq #0,d3
+    move.b (a0,d7.w),d3
+    moveq #0,d4
+    moveq #1,d0
+4:  move.w d0,d1
+    add.w d1,d1
+    move.w (a3,d1.w),d1
+    cmp.w d4,d1
+    bls 5f
+    move.w d1,d4
+    move.w d0,d3
+5:  addq.w #1,d0
+    cmpi.w #INSTRUMENTS,d0
+    bls 4b
+    lea song_voices,a4
+    moveq #0,d1
+    move.b (a4,d7.w),d1         | the song's own choice comes first
+    beq 6f
+    cmpi.w #INSTRUMENTS,d1
+    bhi 6f
+    move.w d1,d3
+    bra 7f
+6:  move.w d3,d1
+    bsr role_of
+    cmpi.b #ROLE_DRUM,d1
+    bne 7f
+    moveq #1,d3
+7:  move.b d3,(a4,d7.w)
+    move.w d3,d1
+    bsr role_of
+    cmpi.b #ROLE_DRUM,d1        | drums sit where their own pitch is, the rest lower,
+    seq d1                      | so that every piano key has a note
+    neg.b d1
+    lea voice_octave,a0
+    move.b d1,(a0,d7.w)
+    addq.w #1,d7
+    cmpi.w #4,d7
+    bne 1b
+    movem.l (sp)+,d2-d7/a2-a4
+    bra use_voice
+usual_sounds: .byte 1,6,8,7
+    .balign 2
+
 key_octave_down:
+    lea m_low_octave,a0
+    tst.w octave
+    beq say
     clr.w octave
+    lea m_octave_1,a0
     bra 1f
 key_octave_up:
+    lea m_high_octave,a0
+    tst.w octave
+    bne say
     move.w #1,octave
-1:  st status_dirty
-    rts
+    lea m_octave_2,a0
+1:  bsr keep_voice
+    bra say
 key_sound_down:
     subq.w #1,sound
-    bne 1f
+    bne sound_changed
     move.w #INSTRUMENTS,sound
-1:  bra sound_changed
+    bra sound_changed
 key_sound_up:
     addq.w #1,sound
     cmpi.w #INSTRUMENTS,sound
     bls sound_changed
     move.w #1,sound
 sound_changed:
+    bsr keep_voice
     bsr line_start
-    lea t_sound+2,a0
+    lea t_voice,a0
+    bsr add_text
+    move.w edit_voice,d0
+    addq.w #1,d0
+    bsr add_number
+    lea t_sound,a0
     bsr add_text
     move.w sound,d0
     bsr add_two
@@ -475,11 +631,9 @@ sound_changed:
     bsr sound_name
     moveq #12,d1
     bsr add_title
-    clr.b (a2)+
-    lea line_buffer,a0
-    bsr say
     st panel_dirty
-    rts
+    lea t_space,a0
+    bra say_built
 
 | d0 = instrument 1.., a0 = its name.
 sound_name:
@@ -489,6 +643,26 @@ sound_name:
     adda.l d0,a0
     rts
 
+step_less:
+    moveq #-1,d0
+    bra 1f
+step_more:
+    moveq #1,d0
+1:  add.w edit_step,d0
+    bmi 2f
+    cmpi.w #16,d0
+    bhi 2f
+    move.w d0,edit_step
+2:  st heads_dirty
+    bsr line_start
+    lea m_step,a0
+    bsr add_text
+    move.w edit_step,d0
+    bsr add_number
+    lea m_step_end,a0
+    bra say_built
+
+| ---- Panels ----
 key_keeper:
     moveq #PANEL_KEEPER,d0
     bra open_panel
@@ -500,9 +674,6 @@ key_songdesk:
     bra open_panel
 key_disk:
     moveq #PANEL_DISK,d0
-    bra open_panel
-key_help:
-    moveq #PANEL_HELP,d0
 open_panel:
     cmp.w panel,d0
     bne 1f
@@ -516,15 +687,76 @@ open_panel:
     cmpi.w #PANEL_SOUNDS,panel
     bne 2f
     move.w sound,panel_row
-2:  bsr draw_cursor
+2:  cmpi.w #PANEL_DISK,panel
+    bne show_panel
+    tst.b unsaved               | with work to save, the cursor waits on the shelf for it
+    beq show_panel
+    bsr pick_shelf
+show_panel:
+    bsr draw_cursor
     bsr draw_hint
     bra draw_panel
 close_panel:
     sf panel_focus
-    bsr draw_cursor
-    bsr draw_hint
-    bra draw_panel
+    bra show_panel
 panel_first: .word 8,1,2,2,0
+
+| The key list leaves the hand on the pattern, so every key it names can be tried at once.
+key_help:
+    cmpi.w #PANEL_HELP,panel
+    beq 1f
+    move.w panel,panel_before
+    move.w #PANEL_HELP,panel
+    sf help_page
+    sf panel_focus
+    lea m_help,a0
+    bsr say
+    bra show_panel
+1:  not.b help_page
+    bne show_panel
+close_help:
+    move.w panel_before,panel
+    sf help_page
+    bra show_panel
+
+| panel_row = where this song would be saved: its own shelf, else the first empty one.
+pick_shelf:
+    moveq #9,d0
+    add.b home_last,d0
+    tst.b home_last
+    bne 3f
+    lea memory_shelves,a0
+    moveq #10,d0
+1:  tst.b (a0)
+    beq 3f
+    lea 20(a0),a0
+    addq.w #1,d0
+    cmpi.w #14,d0
+    bne 1b
+    moveq #10,d0
+3:  move.w d0,panel_row
+    rts
+
+| CTRL S: to the shelf it came from; the first time, one RETURN more to say where.
+key_save:
+    moveq #0,d5
+    move.b home_last,d5
+    beq 1f
+    subq.w #1,d5
+    bra save_shelf
+1:  move.w #PANEL_DISK,panel
+    st panel_focus
+    bsr pick_shelf
+    bsr show_panel
+    lea m_pick_shelf,a0
+    move.w panel_row,d0
+    subi.w #10,d0
+    mulu #20,d0
+    lea memory_shelves,a1
+    tst.b (a1,d0.w)
+    beq say
+    lea m_pick_full,a0
+    bra say
 
 | ---- Cells ----
 | a0 = the cell under the cursor.
@@ -540,83 +772,13 @@ cursor_cell:
     adda.w d0,a0
     rts
 
-| Remember the cell at a0 before changing it.
-remember_cell:
-    movem.l d0-d1/a1,-(sp)
-    move.w undo_head,d0
-    lsl.w #3,d0
-    lea undo_ring,a1
-    adda.w d0,a1
-    move.l a0,(a1)+
-    move.l (a0),(a1)
-    addq.w #1,undo_head
-    andi.w #UNDO_SLOTS-1,undo_head
-    cmpi.w #UNDO_SLOTS,undo_count
-    bcc 1f
-    addq.w #1,undo_count
-1:  sf can_unkeep               | a later edit closes the door on un-keeping
-    st unsaved
-    addq.w #1,notes_written
-    movem.l (sp)+,d0-d1/a1
-    rts
-
-undo_edit:
-    tst.w undo_count
-    beq 1f
-    subq.w #1,undo_count
-    tst.w notes_written
-    beq 2f
-    subq.w #1,notes_written
-2:
-    subq.w #1,undo_head
-    andi.w #UNDO_SLOTS-1,undo_head
-    move.w undo_head,d0
-    lsl.w #3,d0
-    lea undo_ring,a1
-    adda.w d0,a1
-    movea.l (a1)+,a0
-    move.l (a1),(a0)
-    bsr redraw_pattern
-    lea m_undone,a0
-    bra say
-1:  lea m_no_undo,a0
-    bra say
-
-| Before a change too big for the ring: keep the whole pattern in play.
-remember_all:
-    movem.l d0-d1/a0-a1,-(sp)
-    clr.w undo_count
-    clr.w undo_head
-    moveq #0,d0
-    move.b play_pattern,d0
-    move.b d0,large_undo
-    addq.b #1,large_undo
-    bsr pattern_cells
-    lea large_cells,a1
-    bsr copy_cells
-    sf can_unkeep
-    st unsaved
-    movem.l (sp)+,d0-d1/a0-a1
-    rts
-undo_all:
-    moveq #0,d0
-    move.b large_undo,d0
-    sf large_undo
-    subq.w #1,d0
-    bsr pattern_cells
-    movea.l a0,a1
-    lea large_cells,a0
-    bsr copy_cells
-    bsr redraw_pattern
-    lea m_undone,a0
-    bra say
 copy_cells:                     | a0 to a1, one pattern
     move.w #PATTERN_BYTES/4-1,d0
 1:  move.l (a0)+,(a1)+
     dbra d0,1b
     rts
 
-| Is the hand allowed to write? Not into a draft the keeper is still writing.
+| Is the hand allowed to write? Not while the keeper reads the song and fills the draft.
 may_write:                      | Z clear when it may not
     cmpi.b #KEEPER_WORKING,keeper_state
     bne 1f
@@ -626,60 +788,91 @@ may_write:                      | Z clear when it may not
     rts
 1:  moveq #0,d0
     rts
-
-forget_edits:
-    sf large_undo
-    clr.w undo_count
-    clr.w undo_head
-    rts
-
+| The same for a new cell, which also needs a row to land on.
+may_type:
+    bsr may_write
+    bne no_write
+    tst.b playing
+    beq 2f
+    tst.b armed
+    bne 1b
+    lea m_not_armed,a0
+    bra 3f
+2:  tst.b past_end
+    beq 1b
+    lea m_end,a0
+3:  bsr say
+    moveq #1,d0
 no_write:
-    rts
-mark_row:
-    move.w edit_row,d0
-    lea row_dirty,a0
-    move.b #1,(a0,d0.w)
     rts
 
 after_cell:
-    bsr mark_row
+    bsr commit_cell
+    move.w edit_row,d0
+    lea row_dirty,a0
+    move.b #1,(a0,d0.w)
+    st heads_dirty
     tst.b playing
     bne 1f
-    move.w edit_row,d0
-    addq.w #1,d0
-    andi.w #ROWS-1,d0
+    add.w edit_step,d0
+    cmpi.w #ROWS,d0
+    bcc 2f
     move.w d0,edit_row
 1:  rts
+2:  st past_end                 | never round to the top, where a tune may already be
+    rts
 
 key_delete:
+    tst.b key_down+0x60
+    bne row_out
+    tst.b key_down+0x61
+    bne row_out
+    tst.b mark_kind
+    bne clear_block
     bsr may_write
     bne no_write
     bsr cursor_cell
-    bsr remember_cell
+    bsr hold_cell
     tst.w edit_field
     beq 2f
     cmpi.w #1,edit_field
     bne 1f
     clr.b 1(a0)
-    bra after_cell
+    bra 3f
 1:  clr.w 2(a0)
-    bra after_cell
+    bra 3f
 2:  clr.l (a0)
-    bra after_cell
+3:  bsr after_cell
+    sf past_end                 | the last row is free to write again
+    rts
 
 key_backspace:
+    tst.b key_down+0x60
+    bne row_out
+    tst.b key_down+0x61
+    bne row_out
     bsr may_write
     bne no_write
     tst.b playing
-    bne 9f
+    bne stop_first
+    tst.b past_end              | at the very end the last cell is the one under the cursor
+    bne 1f
+    lea m_top,a0
     move.w edit_row,d0
-    beq 9f
-    subq.w #1,edit_row
+    beq say
+    sub.w edit_step,d0
+    bpl 11f
+    moveq #0,d0
+11: move.w d0,edit_row
+1:  sf past_end
     bsr cursor_cell
-    bsr remember_cell
+    bsr hold_cell
     clr.l (a0)
-    bra mark_row
-9:  rts
+    move.w edit_row,-(sp)
+    bsr after_cell
+    move.w (sp)+,edit_row
+    sf past_end
+    rts
 
 type_cell:
     tst.w edit_field
@@ -688,7 +881,7 @@ type_cell:
     beq type_off
     move.w d7,d0
     bsr key_to_note
-    bmi 9f
+    ble not_a_note
 type_note:                      | d0 = note: sound it, and write it if the desk is listening
     move.w d0,d6
     move.w sound,d1
@@ -696,36 +889,42 @@ type_note:                      | d0 = note: sound it, and write it if the desk 
     bsr play_note
     tst.b playing
     beq 1f
+    lea m_heard,a0
     tst.b armed
-    beq 9f
-1:  bsr may_write
+    beq say
+1:  bsr may_type
     bne no_write
     bsr cursor_cell
-    bsr remember_cell
+    bsr hold_cell
     move.b d6,(a0)
     move.b sound+1,1(a0)
     bra after_cell
-9:  rts
+not_a_note:                     | d0 = 0 past the top of the scale, minus for other keys
+    lea m_too_high,a0
+    beq say
+    lea m_no_key,a0
+    bra say
 type_off:
-    bsr may_write
+    bsr may_type
     bne no_write
     bsr cursor_cell
-    bsr remember_cell
+    bsr hold_cell
     move.b #NOTE_OFF,(a0)
     clr.b 1(a0)
     bra after_cell
 type_digit:
-    bsr may_write
-    bne no_write
     lea hex_keys,a0
     moveq #15,d0
 1:  cmp.b (a0,d0.w),d7
     beq 2f
     dbra d0,1b
-    rts
+    lea m_digits,a0
+    bra say
 2:  move.w d0,d6
+    bsr may_type
+    bne no_write
     bsr cursor_cell
-    bsr remember_cell
+    bsr hold_cell
     move.w edit_field,d0
     subq.w #1,d0
     bne 3f
@@ -748,7 +947,7 @@ hex_keys:                       | raw positions of 0..9 A..F
     .byte 0x0a,1,2,3,4,5,6,7,8,9,0x20,0x35,0x33,0x22,0x12,0x23
     .balign 2
 
-| d0 = raw key. d0 = note 1..36, or minus.
+| d0 = raw key. d0 = note 1..36, 0 when that key is past the top, minus when it is no piano key.
 key_to_note:
     lea piano_keys,a0
     moveq #31,d1
@@ -766,7 +965,7 @@ key_to_note:
     addq.w #1,d0
     cmpi.w #36,d0
     bls 4f
-    moveq #36,d0
+    moveq #0,d0
 4:  tst.w d0
     rts
 piano_keys:
@@ -776,108 +975,162 @@ piano_keys:
 
 | ---- Control keys ----
 control_key:
-    cmpi.w #0x31,d7             | Z
-    beq undo_any
-    cmpi.w #0x33,d7             | C
-    beq copy_voice
-    cmpi.w #0x34,d7             | V
-    beq paste_voice
     move.w d7,d0
     subq.w #1,d0
     cmpi.w #4,d0
-    bcc 9f
+    bcs toggle_mute
+    lea control_keys(pc),a0
+1:  move.w (a0)+,d1
+    bmi 2f
+    move.w (a0)+,d2
+    cmp.w d1,d7
+    bne 1b
+    jmp control_keys(pc,d2.w)
+2:  lea m_control,a0
+    bra say
+control_keys:
+    .word 0x31,undo_any-control_keys, 0x15,redo_any-control_keys
+    .word 0x21,key_save-control_keys, 0x33,copy_block-control_keys
+    .word 0x32,cut_block-control_keys, 0x34,paste_block-control_keys
+    .word 0x35,mark_block-control_keys, 0x20,mark_all-control_keys
+    .word 0x4c,tune_up-control_keys, 0x4d,tune_down-control_keys
+    .word 0x44,row_in-control_keys, 0x41,row_out-control_keys, 0x46,row_out-control_keys
+    .word 0x0b,step_less-control_keys, 0x0c,step_more-control_keys
+    .word 0x40,key_space-control_keys, -1
+tune_up:
+    moveq #1,d0
+    bra octave_or_step
+tune_down:
+    moveq #-1,d0
+    bra octave_or_step
 toggle_mute:                    | d0 = voice
+    move.w d0,-(sp)
     mulu #C_SIZE,d0
     lea channels,a0
     not.b C_MUTE(a0,d0.l)
-    bra draw_heads
-9:  rts
-undo_any:
-    tst.w undo_count
-    bne undo_edit
-    tst.b large_undo
-    bne undo_all
-    bra keeper_undo
-
-copy_voice:
-    bsr voice_top
-    lea clip_voice,a1
-    moveq #ROWS-1,d0
-1:  move.l (a0),(a1)+
-    lea 16(a0),a0
-    dbra d0,1b
-    st clip_full
-    lea m_copied,a0
-    bra say
-voice_top:
-    moveq #0,d0
-    move.b play_pattern,d0
-    bsr pattern_cells
-    move.w edit_voice,d0
-    lsl.w #2,d0
-    adda.w d0,a0
-    rts
-paste_voice:
-    bsr may_write
-    bne no_write
-    tst.b clip_full
-    beq 9f
-    bsr voice_top
-    bsr remember_all
-    lea clip_voice,a1
-    moveq #ROWS-1,d3
-1:
-    move.l (a1)+,(a0)
-    lea 16(a0),a0
-    dbra d3,1b
-    bsr redraw_pattern
-    lea m_pasted,a0
-    bra say
-9:  rts
+    move.b C_MUTE(a0,d0.l),d6
+    bsr draw_heads
+    bsr line_start
+    lea t_voice,a0
+    bsr add_text
+    move.w (sp)+,d0
+    addq.w #1,d0
+    bsr add_number
+    lea m_is_muted,a0
+    tst.b d6
+    bne say_built
+    lea m_is_heard,a0
+    bra say_built
 
 | ---- Song title ----
+| The new name is typed beside the old one, which stays until RETURN.
 start_rename:
+    bsr may_write
+    bne no_write
     st renaming
-    st unsaved
-    clr.w rename_at
+    st rename_fresh             | the first letter replaces the old name
     lea song_header+H_TITLE,a0
+    lea rename_text,a1
     moveq #19,d0
-1:  move.b #32,(a0)+
-    dbra d0,1b
-    st status_dirty
+    moveq #0,d1
+    clr.w rename_at
+1:  move.b (a0)+,d2
+    move.b d2,(a1)+
+    addq.w #1,d1
+    cmpi.b #32,d2
+    bls 2f
+    move.w d1,rename_at
+2:  dbra d0,1b
+    cmpi.w #19,rename_at
+    bls 3f
+    move.w #19,rename_at
+3:  st status_dirty
+    lea m_rename,a0
+    bsr say
     bra draw_hint
 rename_key:
     cmpi.w #0x44,d7
-    beq 5f
+    beq rename_done
     cmpi.w #0x45,d7
-    beq 5f
-    lea song_header+H_TITLE,a0
+    beq rename_stop
+    lea rename_text,a0
     move.w rename_at,d0
+    cmpi.w #0x46,d7
+    beq 1f
     cmpi.w #0x41,d7
-    bne 1f
+    bne 2f
+1:  sf rename_fresh
+    lea m_rename,a0
     tst.w d0
-    beq 9f
+    beq say
     subq.w #1,d0
     move.w d0,rename_at
+    lea rename_text,a0
     move.b #32,(a0,d0.w)
     bra 8f
-1:  cmpi.w #0x41,d7
-    bcc 9f
-    cmpi.w #19,d0
-    bcc 9f
+2:  lea m_rename,a0
+    cmpi.w #0x41,d7
+    bcc say
+    tst.b key_down+0x63
+    bne say
     lea key_letters,a1
     move.b (a1,d7.w),d1
-    beq 9f
+    beq say
+    tst.b rename_fresh
+    beq 3f
+    sf rename_fresh
+    bsr rename_clear
+    moveq #0,d0
+3:  lea m_name_long,a0
+    cmpi.w #19,d0
+    bcc say
+    lea rename_text,a0
     move.b d1,(a0,d0.w)
-    addq.w #1,rename_at
+    addq.w #1,d0
+    move.w d0,rename_at
 8:  st status_dirty
-9:  rts
-5:  sf renaming
-    lea song_header+H_TITLE,a0
-    cmpi.b #32,(a0)
-    bne 6f
-    move.b #'B',(a0)
-6:  st panel_dirty
+    rts
+rename_clear:
+    lea rename_text,a0
+    moveq #19,d0
+1:  move.b #32,(a0)+
+    dbra d0,1b
+    clr.w rename_at
+    rts
+rename_stop:
+    sf renaming
+    st status_dirty
+    bsr draw_hint
+    lea m_name_stays,a0
+    bra say
+rename_done:
+    lea rename_text,a0
+    moveq #19,d0
+1:  cmpi.b #32,(a0)+            | the first real letter
+    bhi 2f
+    dbra d0,1b
+    lea m_name_empty,a0         | stay here until there is a name
+    bra say
+2:  subq.l #1,a0
+    move.l a0,-(sp)
+    move.w d0,-(sp)
+    moveq #STEP_SONG,d0
+    bsr snap_head
+    move.w (sp)+,d0
+    movea.l (sp)+,a0
+    lea song_header+H_TITLE,a1
+    moveq #19,d1
+    sub.w d0,d1                 | spaces left off the front go to the end
+3:  move.b (a0)+,(a1)+
+    dbra d0,3b
+4:  subq.w #1,d1
+    bmi 5f
+    move.b #32,(a1)+
+    bra 4b
+5:  bsr close_step
+    sf renaming
+    st status_dirty
+    st panel_dirty
     bsr draw_hint
     lea m_renamed,a0
     bra say
@@ -893,7 +1146,13 @@ key_letters:
 desk_mouse:
     bsr take_clicks
     move.w d0,d7
-    btst #1,d7
+    beq 9f
+    tst.b renaming
+    beq 0f
+    bsr rename_done             | a click elsewhere keeps the name, as RETURN does
+    tst.b renaming
+    bne 9f
+0:  btst #1,d7
     beq 1f
     bsr key_space
 1:  btst #0,d7
@@ -904,12 +1163,19 @@ desk_mouse:
     bmi 9f
     move.w mouse_x,d5
     lsr.w #3,d5                 | text column
+    cmpi.w #HINT_Y-2,d6         | from the edge of its own ground down
+    bcc mouse_hint
+    cmpi.w #52,d5
+    bcs 11f
+    cmpi.w #PANEL_Y,d6
+    bcs 11f
+    cmpi.w #144,d6
+    bcs mouse_panel
+11: sf sure_of                  | a click anywhere else withdraws a half-given yes
     cmpi.w #PIANO_Y,d6
     bcc mouse_piano
     cmpi.w #144,d6
     bcc 9f
-    cmpi.w #52,d5
-    bcc mouse_panel
     cmpi.w #PANEL_Y,d6
     bcs 9f
     | over a voice?
@@ -923,7 +1189,19 @@ desk_mouse:
     move.w d4,d0                | names and scopes: mute
     bra toggle_mute
 2:  sf panel_focus
-    move.w d4,edit_voice
+    sf past_end
+    move.b key_down+0x60,d0     | with shift the block reaches from here to there
+    or.b key_down+0x61,d0
+    beq 21f
+    tst.b playing
+    bne 21f
+    cmpi.b #1,mark_kind
+    beq 21f
+    move.w edit_row,mark_row
+    move.w edit_voice,mark_voice
+    move.b #1,mark_kind
+21: move.w d4,edit_voice
+    bsr use_voice
     swap d4
     moveq #0,d0
     cmpi.w #5,d4
@@ -991,17 +1269,35 @@ white_notes: .byte 0,2,4,5,7,9,11
 black_notes: .byte 1,3,6,8,10
     .balign 2
 
+| The line of keys at the bottom can be pressed too.
+mouse_hint:
+    sf sure_of
+    tst.b panel_focus
+    bne close_panel
+    lea hint_ends(pc),a0
+    moveq #0,d0
+1:  cmp.b (a0,d0.w),d5
+    bcs 2f
+    addq.w #1,d0
+    bra 1b
+2:  lea hint_keys(pc),a0
+    move.b (a0,d0.w),d0         | the rest of d0 is 0
+    bra desk_key
+hint_ends: .byte 9,17,25,36,47,56,65,75,80
+hint_keys: .byte 0x50,0x58,0x51,0x52,0x53,0x54,0x55,0x59,0x5f
+    .balign 2
+
 mouse_panel:
     move.w d6,d0
     subi.w #PANEL_Y,d0
-    bmi 9f
     lsr.w #3,d0
     cmpi.w #16,d0
     bcc 9f
+    cmpi.w #PANEL_HELP,panel
+    beq key_help
     st panel_focus
     bsr panel_row_ok
     beq 8f
-    cmp.w panel_row,d0
     move.w d0,panel_row
     bsr draw_cursor
     bsr draw_hint

@@ -30,6 +30,8 @@ print:
 1:  moveq #0,d2
     move.b (a0)+,d2
     beq 2f
+    cmpi.w #80,d0               | a line never runs into the next
+    bcc 2f
     bsr glyph
     addq.l #1,a1
     addq.w #1,d0

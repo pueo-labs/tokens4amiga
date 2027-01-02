@@ -35,6 +35,9 @@ take_machine:
     move.b #0xff,CIAB_PRB
     move.b #0x88,CIAA_ICR       | keyboard byte ready
     move.w #-1,head_cylinder
+    move.w #320,mouse_x         | the pointer starts on the words under the pattern
+    move.w #2*(UI_TOP+156),mouse_y
+    move.w JOY0DAT(a5),mouse_last
     move.w #0x8240,DMACON(a5)   | the blitter works before there is a picture
     move.w #0xc028,INTENA(a5)   | frame and keyboard
     move.w #0x2000,sr
@@ -172,9 +175,9 @@ read_mouse:
     add.w mouse_y,d0
     bpl 3f
     moveq #0,d0
-3:  cmpi.w #511,d0
+3:  cmpi.w #2*252,d0           | its tip and a little more always shows
     bls 4f
-    move.w #511,d0
+    move.w #2*252,d0
 4:  move.w d0,mouse_y           | half lines down
     lsr.w #1,d0
     move.w d0,d1
@@ -211,6 +214,8 @@ take_clicks:
 .include "asm/studio/text.s"
 .include "asm/studio/view.s"
 .include "asm/studio/editor.s"
+.include "asm/studio/history.s"
+.include "asm/studio/blocks.s"
 .include "asm/studio/panels.s"
 .include "asm/studio/keeper.s"
 .include "asm/studio/store.s"

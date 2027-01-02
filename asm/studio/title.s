@@ -31,10 +31,9 @@ studio_main:
     bsr drive_off
     sf loading
     addq.w #1,memory_nights
-    move.w #1,sound
-    move.w #KEYS_SOUND,sound
-    move.w #1,octave
+    move.w #1,edit_step
     move.w #3,edit_voice
+    bsr use_voice
     bsr fade_up
     bsr title_words
     st in_title
@@ -47,12 +46,19 @@ title_wait:
     move.w d0,d2
     bsr take_clicks
     tst.w d0
-    bne to_desk
-    tst.w d2
+    beq 1f
+    cmpi.w #2*236,mouse_y       | a click on the words does what they say
+    bcs to_desk
+    cmpi.w #2*246,mouse_y
+    bcc to_desk
+    cmpi.w #8*40,mouse_x
+    bcs to_desk
+    bra 2f
+1:  tst.w d2
     bmi title_wait
     cmpi.w #0x59,d2
     bne to_desk
-    bsr play_stop
+2:  bsr play_stop
     sf in_title
     bsr perform
     bra to_desk
@@ -67,6 +73,11 @@ to_desk:
     bsr fade_scene
     bsr sprites_desk
     bsr span_for_song
+    cmpi.b #KEEPER_OFFER,keeper_state
+    bne 2f
+    moveq #9,d0
+    bsr show_span
+2:
     bsr draw_panel
     bsr draw_cursor
     lea desk_list,a0
@@ -86,12 +97,12 @@ to_desk:
     bra to_desk
 
 key_perform:
-    cmpi.b #KEEPER_WORKING,keeper_state
-    beq keeper_cancel
+    tst.b renaming
+    bne 1f
+    bsr keeper_cancel           | does nothing unless it is writing
     st leave_desk
+1:
     rts
-
-.equ KEYS_SOUND, 7
 
 | Part of the disk would not read. Say so over the water, and stop there.
 read_trouble:
@@ -150,6 +161,7 @@ sprites_title:
     st scene_logo
 sprites_common:
     lea sprite_table,a0
+    move.l #pointer_sprite,(a0)
     move.l #lantern_sprites,4(a0)
     move.l #lantern_sprites+LANTERN_BYTES,8(a0)
     move.l #lantern_sprites+LANTERN_BYTES*2,16(a0)
@@ -169,6 +181,7 @@ build_harbour:
     lea title_list,a1
     bra build_scene_list
 perform_scene:
+    move.l #null_sprite,sprite_table | no pointer on the water
     lea logo_plain,a0
     bsr blit_logo
     lea title_list,a1
@@ -230,7 +243,7 @@ perform:
     clr.w song_place
     move.w #-1,shown_place
     move.b song_order,play_pattern
-    bsr keeper_reset
+    sf switch_wanted            | a draft on offer waits at the desk
     bsr span_for_song
     bsr perform_scene
     lea title_list,a0
@@ -323,13 +336,7 @@ last_card:
     bsr add_number
     lea w_kept,a0
     bsr add_text
-    moveq #0,d0                 | bridges in this song
-    lea song_header+H_KEPT,a0
-    moveq #SONG_PATTERNS-1,d1
-1:  tst.b (a0)+
-    beq 2f
-    addq.w #1,d0
-2:  dbra d1,1b
+    bsr bridges_standing
     bsr add_number
     clr.b (a2)+
     lea w_end2,a1
