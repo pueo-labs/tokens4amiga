@@ -74,9 +74,8 @@ keeper_ask:
     cmpi.b #KEEPER_WORKING,keeper_state
     beq keeper_cancel
     bsr free_pattern            | a bridge that could not be kept is not worth asking for
-    lea n_no_pattern,a0
     tst.w d0
-    bmi say
+    bmi say_full
     lea m_long,a0
     cmpi.w #64,song_length
     bcc say
@@ -162,6 +161,11 @@ give_up:                        | a0 = words: everything is as it was before the
 | The draft or its card was replaced from the journal or from the takes: the view, the music, the
 | bridge in the picture and the two lines of steps follow. Z set when nothing is on offer.
 draft_follows:
+    cmpi.w #PANEL_STEPS,panel   | the list of steps was about the draft before this
+    bne 0f
+    move.w #PANEL_KEEPER,panel
+    move.w #8,panel_row
+0:
     cmpi.b #KEEPER_OFFER,keeper_state
     beq 3f
     cmpi.b #PLAY_PLACE,playing
@@ -216,6 +220,9 @@ keeper_drop:
     lea n_dropped,a0
     bra say
 no_draft:
+    lea n_busy,a0
+    cmpi.b #KEEPER_WORKING,keeper_state
+    beq say
     lea n_no_draft,a0
     bra say
 
@@ -223,9 +230,8 @@ keeper_keep:
     cmpi.b #KEEPER_OFFER,keeper_state
     bne no_draft
     bsr free_pattern
-    lea m_full,a0
     tst.w d0
-    bmi say
+    bmi say_full
     lea m_long,a0
     cmpi.w #64,song_length
     bcc say
@@ -343,6 +349,7 @@ recall_take:
     beq 5f
     tst.w d6
     bpl 3f
+    cmp.w d2,d0
     bcc 5f                      | the highest below
     tst.w d4
     bmi 4f
@@ -419,7 +426,9 @@ key_switch:
     st switch_wanted
     st panel_dirty
     lea k_next_bar,a0
-    bra say
+    bsr say
+    st said_switch
+    rts
 3:  move.b d0,play_pattern
     st panel_dirty
     st status_dirty
@@ -2310,99 +2319,5 @@ kr_memory:
     move.w memory_let_go,d0
     bra add_number
 
-briefs:                         | twenty bytes each
-    .asciz "ANSWER THE BASS    "
-    .asciz "BREAK IT DOWN      "
-    .asciz "LIFT INTO B        "
-    .asciz "TURN THE TUNE OVER "
-    .balign 2
-tool_words:                     | four ways to each tool
-    .long tw0,tw0,tw0,tw0, tw1a,tw1b,tw1c,tw1d, tw2a,tw2b,tw2c,tw2d, tw3a,tw3b,tw3c,tw3d
-    .long tw4a,tw4b,tw4c,tw4d, tw5a,tw5b,tw5c,tw5d, tw6a,tw6b,tw6c,tw6d, tw7a,tw7b,tw7c,tw7d
-    .long tw8a,tw8b,tw8c,tw8d, tw9a,tw9b,tw9c,tw9d, twaa,twab,twaa,twab, twb,twb,twb,twb
-    .long twc,twc,twc,twc, twd,twd,twd,twd, twea,tweb,twec,twed, twfa,twfb,twfc,twfd
-    .long twga,twgb,twgc,twgd
-tw0: .asciz "DONE\t"
-tw1a: .asciz "KEEP THE BEAT\tA'S DRUMS CARRY ACROSS"
-tw1b: .asciz "CHANGE THE BEAT\tA'S DRUMS, THEN B'S LAST TWO BARS"
-tw1c: .asciz "TURN THE BEAT\tA'S DRUMS, SECOND HALF FIRST"
-tw1d: .asciz "TRADE THE BEAT\tA AND B TAKE TURNS, BAR BY BAR"
-tw2a: .asciz "CALL\tTHE BASS AS WRITTEN UNDER BARS 1 AND 2"
-tw2b: .asciz "CALL\tTHE RHYTHM OF A'S BASS, BARS 1 AND 2"
-tw2c: .asciz "CALL\tBASS IN LONG HELD NOTES, BARS 1 AND 2"
-tw2d: .asciz "CALL\tTHE BASS LEAPS LATE IN BARS 1 AND 2"
-tw3a: .asciz "ANSWER\tTHE BASS AS WRITTEN UNDER BARS 3 AND 4"
-tw3b: .asciz "ANSWER\tTHE CHORD'S BASS NOTES IN A'S RHYTHM"
-tw3c: .asciz "ANSWER\tBASS IN LONG HELD NOTES, BARS 3 AND 4"
-tw3d: .asciz "ANSWER\tTHE BASS LEAPS LATE IN BARS 3 AND 4"
-tw4a: .asciz "HARMONY\tA'S FIRST TWO BARS, THEN B'S"
-tw4b: .asciz "HARMONY\tA'S LAST TWO BARS, THEN B'S FIRST"
-tw4c: .asciz "HARMONY\tA AND B TAKE TURNS, BAR BY BAR"
-tw4d: .asciz "HARMONY\tA'S FIRST TWO BARS, THEN B'S LAST"
-tw_held: .asciz "A'S CHORDS, TO AGREE WITH THE VOICE YOU HOLD"
-tw5a: .asciz "TURN OVER\tA'S TUNE MIRRORED, THEN B'S AND A SOFT MIRROR"
-tw5b: .asciz "TURN OVER\tEVERY BAR OF THE TUNE MIRRORED"
-tw5c: .asciz "TURN ROUND\tA'S TUNE BACKWARD, THEN B'S FORWARD"
-tw5d: .asciz "TURN BOTH\tA'S TUNE BACKWARD AND MIRRORED, THEN B'S"
-tw6a: .asciz "ECHO\tONE BAR OF TUNE, THEN THE SAME BAR SOFTLY, TWICE"
-tw6b: .asciz "ECHO\tTHE SECOND BARS OF THE TUNE, EACH THEN SOFTLY"
-tw6c: .asciz "ECHO\tA THEN B, EACH ANSWERED SOFTLY, A THIRD HIGHER"
-tw6d: .asciz "ECHO\tHALF BARS OF TUNE, EACH ANSWERED SOFTLY AT ONCE"
-tw7a: .asciz "THIN\tTHE BEATS ALONE, THEN EVERY SECOND STEP"
-tw7b: .asciz "THIN\tDRUMS ON THE BEATS ALONE"
-tw7c: .asciz "THIN\tEVERY SECOND STEP, THEN THE BEATS ALONE"
-tw7d: .asciz "THIN\tEVERY SECOND STEP STAYS"
-tw8a: .asciz "FILL\tSIX GROWING SNARES INTO B"
-tw8b: .asciz "FILL\tFOUR GROWING LOW DRUMS INTO B"
-tw8c: .asciz "FILL\tFOUR SNARES ACROSS THE BEAT INTO B"
-tw8d: .asciz "STOP\tONE SNARE, THEN A HOLE BEFORE B"
-tw9a: .asciz "WALK\tFOUR STEPS OF THE KEY TO B'S FIRST BASS NOTE"
-tw9b: .asciz "WALK\tFOUR STEPS FROM ABOVE TO B'S FIRST BASS NOTE"
-tw9c: .asciz "WALK\tTWO LATE STEPS TO B'S FIRST BASS NOTE"
-tw9d: .asciz "WALK\tFOUR SLOW STEPS THROUGH THE LAST BAR"
-twaa: .asciz "SWELL\tWIND RISES THROUGH THE LAST BAR"
-twab: .asciz "SWELL\tWIND RISES IN THE LAST HALF BAR"
-twb: .asciz "MEND\tSTRAY NOTES PULLED INTO THE KEY"
-twc: .asciz "MEND\tTUNE STEPPED OFF THE BASS WHERE THEY RUBBED"
-twd: .asciz "STEP BACK\tTHAT DID NOT HELP, SO IT IS GONE"
-twea: .asciz "HALF TIME\tA'S FIRST TWO BARS OF DRUMS OVER FOUR"
-tweb: .asciz "HALF TIME\tB'S FIRST TWO BARS OF DRUMS OVER FOUR"
-twec: .asciz "HALF TIME\tA'S LAST TWO BARS OF DRUMS OVER FOUR"
-twed: .asciz "HALF TIME\tA'S FIRST BAR OF DRUMS, TWICE"
-twfa: .asciz "CLIMB\tA'S FIRST BAR, A STEP HIGHER EVERY TIME"
-twfb: .asciz "CLIMB DOWN\tA'S FIRST BAR, A STEP LOWER EVERY TIME"
-twfc: .asciz "CLIMB\tB'S TUNE COMES CLOSER STEP BY STEP"
-twfd: .asciz "LEAP\tA'S TUNE, A THIRD UP, THEN B'S COMING HOME"
-twga: .asciz "REPLY\tBARS 2 AND 4 SAY THE BASS LINE BACK, HIGH UP"
-twgb: .asciz "REPLY\tHALF A BAR OF BASS, THEN THE TUNE SAYS IT BACK"
-twgc: .asciz "REPLY\tBARS 2 AND 4 SAY THE BASS LINE UPSIDE DOWN"
-twgd: .asciz "FOLLOW\tTHE TUNE PLAYS THE BASS LINE ONE BEAT LATER"
-n_cells: .asciz "  CELLS: "
-n_busy: .asciz "THE KEEPER HAS THE PEN. ESC STOPS IT."
-n_needless: .asciz "LOOKED, AND LEFT IT AS IT WAS."
-n_held: .asciz "YOU HOLD THAT VOICE. LEFT ALONE."
-n_borrowed: .asciz "PARTLY BORROWED, AS THERE WAS A REST THERE"
-n_hold: .asciz "A LOCKED VOICE STAYS EXACTLY AS IT IS IN A. 1 TO 4 LOCK AND UNLOCK."
-n_no_pattern: .asciz "ALL 26 PATTERNS ARE IN USE: NO ROOM TO KEEP A BRIDGE. F5: CLEAR, REMOVE ONE."
-n_show_a: .asciz "THIS IS A. SPACE PLAYS IT. F7 GOES BACK TO THE DRAFT."
-n_show_draft: .asciz "THIS IS THE DRAFT. SPACE PLAYS IT. F7 GOES BACK TO A."
-n_forgot: .asciz "FORGOTTEN, ALL OF IT. THE NEXT SAVE WRITES THAT TO THE DISK TOO."
-n_no_tastes: .asciz "NOTHING TO FORGET. ONLY LET IT GO TEACHES ME ANYTHING."
-n_unknown: .asciz "THE KEEPER LOST ITS PLACE. NOTHING CHANGED."
-n_heard: .asciz "KEEPER: I HEAR "
-n_brief: .asciz ". YOU ASKED: "
-n_ready: .asciz "HERE IS A DRAFT. F7 SWITCHES A AND DRAFT ON THE BAR, F8 PLAYS IT IN PLACE."
-n_empty: .asciz "KEEPER: I HAD NOTHING TO WORK WITH THERE. NOTHING CHANGED."
-n_stopped: .asciz "STOPPED. THE SONG IS AS YOU LEFT IT."
-n_dropped: .asciz "LET GO. CTRL Z BRINGS IT BACK. NEXT TIME I TRY OTHER WAYS FIRST."
-n_kept: .asciz "KEPT. IT SITS BETWEEN A AND B NOW. CTRL Z TAKES IT OUT AGAIN."
-n_unkept: .asciz "TAKEN OUT AGAIN. THE DRAFT IS STILL HERE."
-n_is_back: .asciz " IS ON OFFER, JUST AS YOU LEFT IT."
-n_put_away: .asciz "NO DRAFT IS ON OFFER NOW. CTRL Z AND Y STILL REACH IT."
-n_first_take: .asciz "THERE IS NO EARLIER TAKE."
-n_last_take: .asciz "THERE IS NO LATER TAKE. ASK FOR ANOTHER ONE BELOW."
-n_stopped_offer: .asciz "STOPPED. THE DRAFT YOU HAD IS STILL HERE."
-n_no_draft: .asciz "ASK FOR A BRIDGE FIRST: F3, THEN RETURN."
-n_context: .asciz "HALF OF A, THE DRAFT, THEN B."
     .balign 4
 policy_entry: .long policy_choose

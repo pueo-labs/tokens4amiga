@@ -34,6 +34,11 @@ lanterns_on: .space 1
 mouse_buttons: .space 1
 mouse_hit: .space 1
 panel_focus: .space 1
+pointer_away: .space 1
+said: .space 1                | the line under the pattern was written by this key
+said_switch: .space 1
+message_on: .space 1
+shelves_hurt: .space 1        | 1: the list was made again, 2: and nothing was found
 panel_dirty: .space 1
 status_dirty: .space 1
 renaming: .space 1
@@ -53,6 +58,7 @@ help_page: .space 1
 heads_dirty: .space 1
 rename_fresh: .space 1
 step_pending: .space 1
+step_way: .space 1            | 4 after an undo, 8 after a redo
 head_touched: .space 1
 tempo_touched: .space 1
 move_fault: .space 1
@@ -78,7 +84,6 @@ sound: .space 2
 panel: .space 2
 panel_row: .space 2
 status_row: .space 2
-message_time: .space 2
 scroll_line: .space 2
 hist_tail: .space 2
 hist_now: .space 2
@@ -117,6 +122,7 @@ span_shown: .space 2
 mouse_last: .space 2
 mouse_x: .space 2
 mouse_y: .space 2
+mouse_was: .space 4
 loudness: .space 2
 | player
 trigger_mask: .space 2
@@ -143,6 +149,9 @@ switch_to: .space 1
 switch_count: .space 1
 jam_note: .space 1
 jam_instrument: .space 1
+jam_from: .space 1            | raw key plus one, or JAM_MOUSE, set before play_note
+jam_source: .space 1
+jam_key: .space 1             | what holds the note that sounds now, 0 when nothing does
     .balign 4
 channels: .space C_SIZE*4
 instruments: .space I_SIZE*16
@@ -151,6 +160,11 @@ sprite_table: .space 32
 wave_ring: .space 128
 key_ring: .space 32
 key_down: .space 128
+key_held: .space 128            | as the keyboard itself says, also while the disk is busy
+jam_voice: .space 4
+jam_age: .space 2
+    .balign 4
+sound_shapes: .space 8*INSTRUMENTS
 fade_table: .space 17*16
     .balign 4
 fade_list: .space 6*400
@@ -226,7 +240,9 @@ verify_buffer: .space 5632
 .equ H_VOLUMES, 72              | one byte a sound: 0 = as built, or volume plus one
 .equ H_ID, 88                   | the same for as long as the song lives; 0 in old files
 .equ H_VOICES, 92               | one byte a voice: the sound the hand writes there, 0 unset
+.equ H_STAMP, 96                | which save of this disk wrote it; 0 in old files
 .equ H_ORDER, 128
+.equ H_SHAPES, 192              | eight bytes a sound, all 0 as built
 .equ SONG_PATTERNS, 26
 song_file:
 song_header: .space 1024

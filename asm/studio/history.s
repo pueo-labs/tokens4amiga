@@ -4,7 +4,7 @@
 | A record is twelve bytes: number of the longword, two spare, what it was, what it became.
 .equ RECORDS, 4096              | a power of two
 .equ STEP_MARK, 0xffff
-.equ HEAD_LONGS, 48             | the part of the song header that a step may change
+.equ HEAD_LONGS, 78             | the part of the song header that a step may change
 
 .equ STEP_CELLS, 0
 .equ STEP_SONG, 1
@@ -19,6 +19,7 @@
 .equ S_PATTERN, 3
 .equ S_ROW, 4
 .equ S_VOICE, 5
+.equ S_LOOSE, 6                 | the pattern in view had no place in the song
 
 history_reset:
     clr.w hist_tail
@@ -37,6 +38,10 @@ step_begin:
     move.b edit_row+1,(a0)+
     move.b edit_voice+1,(a0)+
     st step_pending
+    move.w d0,-(sp)
+    bsr in_place
+    sne step_head+S_LOOSE
+    move.w (sp)+,d0
     movea.l (sp)+,a0
     rts
 
@@ -155,8 +160,10 @@ song_step:                      | d1 = the pattern at this place
     move.w song_place,d1
     move.b (a0,d1.w),d1
     ext.w d1
+    tst.b step_head+S_LOOSE
+    bne 1f
     move.b d1,step_head+S_PATTERN
-    rts
+1:  rts
 
 | After it: record each longword that differs from the copy.
 close_step:
@@ -261,6 +268,7 @@ undo_any:
     move.w d0,hist_now
     move.l card_learned,d5
     moveq #4,d3
+    move.b d3,step_way
     bsr apply_step
     move.b step_head+S_KIND,d4
     bne 3f
@@ -287,6 +295,7 @@ redo_any:
     cmp.w hist_top,d0
     beq say
     moveq #8,d3
+    move.b d3,step_way
     bsr apply_step
     move.w d0,hist_now
     move.b step_head+S_KIND,d4
@@ -315,9 +324,14 @@ redo_any:
     beq say
 | What to say when a take has come or gone.
 take_words:
-    lea n_put_away,a0
     cmpi.b #KEEPER_OFFER,keeper_state
-    bne say
+    beq 1f
+    lea n_put_away,a0
+    cmpi.b #4,step_way
+    beq say
+    lea n_dropped,a0
+    bra say
+1:
     bsr line_start
     lea k_take,a0
     bsr add_text
@@ -398,6 +412,17 @@ step_view:
     move.w song_length,d0
     subq.w #1,d0
 41: move.w d0,song_place
+    tst.b step_head+S_LOOSE     | made in a pattern that had no place: show that one
+    beq 5f
+    moveq #0,d0
+    move.b step_head+S_PATTERN,d0
+    lea song_order,a0
+    move.w song_length,d1
+    subq.w #1,d1
+42: cmp.b (a0)+,d0
+    beq 5f                      | now it has
+    dbra d1,42b
+    bra 6f
 5:  move.w song_place,d0
     lea song_order,a0
     move.b (a0,d0.w),d0

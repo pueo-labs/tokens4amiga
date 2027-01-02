@@ -29,7 +29,21 @@
 .equ C_REGS, 36                 | Paula register offset
 .equ C_BIT, 38                  | DMA bit
 .equ C_OUTPER, 40               | period as sent
-.equ C_SIZE, 44
+.equ C_SHAPE, 44                | address of the eight bytes that shape its sound
+.equ C_ENV, 48                  | how far the shape has opened, 0 to FULL
+.equ C_OUTVOL, 50               | volume as sent
+.equ C_FADING, 52               | the slow start is over
+.equ C_WOBBLE, 53
+.equ C_LET, 54                  | ticks left after a key let the note go, or 0
+.equ C_SIZE, 56
+.equ FULL, 0x4000
+
+| How a song shapes a sound: eight bytes each, all 0 for the sound as it was built.
+.equ S_TUNE, 0                  | eighths of a half step, -8 to 8
+.equ S_RISE, 1                  | 0 to 9: slow start
+.equ S_FADE, 2                  | 0 to 9: dies away, 9 the quickest
+.equ S_WOBBLE, 3                | 0 to 9: depth
+.equ S_FROM, 4                  | 0 to 9: sixteenths of the sample left out at the front
 
 | Instrument record in the sample bank: start.l, words.w, loop start words.w,
 | loop words.w, volume.b, role.b, name 12 bytes. 24 bytes.
@@ -55,6 +69,7 @@ play_init:
     lsl.w d0,d2
     move.w d2,C_BIT(a0)
     move.w #428,C_PERIOD(a0)
+    move.l #sound_shapes,C_SHAPE(a0)
     addi.w #16,d1
     lea C_SIZE(a0),a0
     addq.w #1,d0
@@ -124,8 +139,9 @@ start_timer_b:
 
 music_tick:
     clr.w trigger_mask
+    bsr jam_watch
     tst.b playing
-    beq jam_only
+    beq at_rest
     addq.b #1,tick
     move.b tick,d0
     cmp.b song_speed,d0
@@ -153,6 +169,15 @@ effects_only:
 1:  bsr run_effect
     lea C_SIZE(a4),a4
     dbra d6,1b
+    bra jam_only
+at_rest:                        | no song, but a note struck by hand still takes its shape
+    lea channels,a4
+    moveq #3,d6
+1:  tst.b C_LIVE(a4)
+    beq 2f
+    bsr send_voice
+2:  lea C_SIZE(a4),a4
+    dbra d6,1b
 jam_only:
     | A note struck by hand uses the same path as the song.
     tst.b jam_note
@@ -172,12 +197,53 @@ jam_only:
     bsr strike
     bsr send_voice
     move.b (sp)+,C_MUTE(a4)
+    move.l a4,jam_voice
+    move.b jam_source,jam_key
+    clr.w jam_age
 2:  move.w trigger_mask,d0
     beq 3f
     move.w d0,voice_mask
     clr.b voice_step
     bsr start_timer_b
 3:  rts
+
+| A note struck by hand ends when its key does, or a click its button; a sample without an end
+| would ring for good. A tap is long enough to hear, and a sound that is only tried out is short.
+.equ JAM_MOUSE, 0xff
+.equ JAM_TRY, 0xfe
+jam_watch:
+    moveq #0,d0
+    move.b jam_key,d0           | raw key plus one
+    beq 9f
+    movea.l jam_voice,a4
+    addq.w #1,jam_age
+    cmpi.w #1,C_LOOPLEN(a4)
+    bls 7f                      | it ends by itself
+    cmpi.w #12,jam_age
+    bcs 9f
+    cmpi.b #JAM_TRY,d0
+    bcs 1f
+    bne 2f
+    movea.l C_SHAPE(a4),a1
+    moveq #32,d0
+    tst.b S_RISE(a1)
+    beq 11f
+    moveq #120,d0               | a slow start has to arrive
+11: cmp.w jam_age,d0
+    bhi 9f
+    bra 3f
+1:  lea key_held-1,a1
+    tst.b (a1,d0.w)
+    bne 9f
+    bra 3f
+2:  btst #0,mouse_buttons
+    bne 9f
+3:  move.b #8,C_LET(a4)
+8:  clr.b jam_key
+9:  rts
+7:  tst.b C_LIVE(a4)
+    beq 8b
+    rts
 
 | Which pattern is under the needle? a0 = its cells. Keeps d0-d1 free.
 pattern_address:
@@ -288,11 +354,26 @@ strike:
     move.w d2,C_PERIOD(a4)
     move.w d2,C_TARGET(a4)
     clr.b C_VIBPOS(a4)
-    moveq #0,d2
+    clr.b C_LET(a4)
+    cmpa.l jam_voice,a4
+    bne 21f
+    clr.b jam_key               | the voice belongs to this note now
+21: moveq #0,d2
     move.b C_INS(a4),d2
     beq 9f
     subq.w #1,d2
-    mulu #I_SIZE,d2
+    move.w d2,d3
+    lsl.w #3,d3
+    lea sound_shapes,a1
+    adda.w d3,a1
+    move.l a1,C_SHAPE(a4)
+    clr.b C_FADING(a4)
+    clr.b C_WOBBLE(a4)
+    move.w #FULL,C_ENV(a4)
+    tst.b S_RISE(a1)
+    beq 22f
+    clr.w C_ENV(a4)
+22: mulu #I_SIZE,d2
     lea instruments,a1
     adda.l d2,a1
     tst.w I_WORDS(a1)
@@ -300,11 +381,20 @@ strike:
     move.l I_START(a1),d2
     move.w I_WORDS(a1),d3
     cmpi.b #9,C_FX(a4)          | start part way into the sample
-    bne 3f
+    beq 23f
+    move.l a1,-(sp)
+    movea.l C_SHAPE(a4),a1
     moveq #0,d4
+    move.b S_FROM(a1),d4
+    movea.l (sp)+,a1
+    beq 3f
+    mulu d3,d4
+    lsr.l #4,d4
+    bra 24f
+23: moveq #0,d4
     move.b C_PARAM(a4),d4
     lsl.w #7,d4
-    cmp.w d3,d4
+24: cmp.w d3,d4
     bcc 3f
     sub.w d4,d3
     ext.l d4
@@ -337,19 +427,88 @@ strike:
     move.w C_LENGTH(a4),4(a5,d2.w)
 9:  rts
 
-| Send period and volume.
+| Send period and volume, once a tick for each voice. May use d2-d5 and a1.
 send_voice:
     move.w C_PERIOD(a4),d3
 send_period:                    | d3 = period to use this tick
-    move.w C_REGS(a4),d2
+    move.w C_VOLUME(a4),d4
+    movea.l C_SHAPE(a4),a1
+    tst.l (a1)
+    bne 3f
+1:  move.b C_LET(a4),d2         | let go: eight ticks to silence
+    beq 2f
+    subq.b #1,d2
+    move.b d2,C_LET(a4)
+    bne 11f
+    clr.w C_VOLUME(a4)
+    clr.b C_LIVE(a4)
+11: ext.w d2
+    mulu d2,d4
+    lsr.w #3,d4
+2:  move.w C_REGS(a4),d2
     move.w d3,C_OUTPER(a4)
     move.w d3,6(a5,d2.w)
-    move.w C_VOLUME(a4),d3
+    move.w d4,C_OUTVOL(a4)
     tst.b C_MUTE(a4)
-    beq 1f
-    moveq #0,d3
-1:  move.w d3,8(a5,d2.w)
+    beq 21f
+    cmpa.l jam_voice,a4         | a hand is heard on a muted voice too
+    bne 20f
+    tst.b jam_key
+    bne 21f
+20: moveq #0,d4
+21: move.w d4,8(a5,d2.w)
     rts
+3:  move.b S_TUNE(a1),d2        | an eighth of a half step is one part in 139
+    beq 4f
+    ext.w d2
+    muls d3,d2
+    divs #139,d2
+    sub.w d2,d3
+4:  move.b S_WOBBLE(a1),d2
+    beq 5f
+    ext.w d2
+    addi.b #20,C_WOBBLE(a4)
+    moveq #0,d5
+    move.b C_WOBBLE(a4),d5
+    move.l a1,-(sp)
+    lea sine,a1
+    move.b (a1,d5.w),d5
+    movea.l (sp)+,a1
+    ext.w d5
+    muls d2,d5
+    muls d3,d5
+    swap d5
+    add.w d5,d3
+5:  cmpi.w #113,d3              | Paula cannot fetch faster
+    bcc 51f
+    moveq #113,d3
+51: move.w C_ENV(a4),d5
+    moveq #0,d2
+    tst.b C_FADING(a4)
+    bne 6f
+    move.b S_RISE(a1),d2
+    beq 52f
+    add.w d2,d2
+    add.w rise_steps(pc,d2.w),d5
+    cmpi.w #FULL,d5
+    bcs 7f
+52: move.w #FULL,d5
+    st C_FADING(a4)
+    bra 7f
+6:  move.b S_FADE(a1),d2
+    beq 7f
+    add.w d2,d2
+    sub.w fade_steps(pc,d2.w),d5
+    bcc 7f
+    moveq #0,d5
+7:  move.w d5,C_ENV(a4)
+    mulu d5,d4
+    lsl.l #2,d4                 | FULL is a quarter of 65536
+    swap d4
+    bra 1b
+| What is added or taken each tick, so that 9 is about two seconds, or an eighth of one.
+rise_steps: .word 0,8192,4096,2048,1365,820,512,328,218,149
+fade_steps: .word 0,82,117,164,234,341,512,819,1365,2730
 
 run_effect:
     moveq #0,d0
@@ -514,6 +673,7 @@ advance_row:
     moveq #3,d1
 20: clr.b C_LIVE(a1)
     clr.w C_VOLUME(a1)
+    clr.w C_OUTVOL(a1)
     lea C_SIZE(a1),a1
     dbra d1,20b
     rts
@@ -570,17 +730,25 @@ play_stop:
     lea channels,a0
     moveq #3,d0
 1:  clr.w C_VOLUME(a0)
+    clr.w C_OUTVOL(a0)
     clr.b C_LIVE(a0)
+    clr.b C_LET(a0)
     move.w C_REGS(a0),d1
     clr.w 8(a5,d1.w)
     clr.w C_FX(a0)
+    clr.w C_SLIDE(a0)           | effects do not remember what played before
     lea C_SIZE(a0),a0
     dbra d0,1b
+    clr.b jam_key
     move.w #0xa000,INTENA(a5)
     rts
 
-| d0 = note, d1 = instrument, d2 = channel.
+| d0 = note, d1 = instrument, d2 = channel. jam_from says what holds it, or 0 for a short try.
 play_note:
+    move.b jam_from,jam_source
+    bne 1f
+    move.b #JAM_TRY,jam_source
+1:  clr.b jam_from
     move.w d2,jam_channel
     move.b d1,jam_instrument
     move.b d0,jam_note
@@ -641,7 +809,7 @@ follow_voices:
 5:  lsl.l #8,d0
     move.l d0,C_SCOPE(a4)
 6:  andi.w #255,d3
-    mulu C_VOLUME(a4),d3
+    mulu C_OUTVOL(a4),d3
     lsr.w #7,d3
     tst.b C_MUTE(a4)
     bne 8f

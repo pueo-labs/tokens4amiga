@@ -23,7 +23,8 @@ panel_rows:                     | bit n = row n
     .word 0b1111111111111110    | sounds
     .word 0b1101111111111100    | song: 2..12 14 15
     .word 0b0011110111111100    | disk: 2..8 10..13
-    .word 0
+    .word 0, 0
+    .word 0b0011011011111100    | shape: 2..7 9 10 12 13
 | Rows whose value moves left and right.
 panel_row_value:                | d0 = row; Z set when it is a plain action
     move.w panel,d1
@@ -37,6 +38,7 @@ panel_values:
     .word 0
     .word 0b0000000000111100
     .word 0, 0, 0
+    .word 0b0000000011111100
 
 panel_key:
     cmpi.w #PANEL_STEPS,panel
@@ -51,7 +53,11 @@ panel_key:
     moveq #-1,d2
     cmpi.w #0x4c,d7
     beq steps_key
-10: cmpi.w #0x45,d7
+10: cmpi.w #PANEL_SHAPE,panel
+    bne 11f
+    cmpi.w #0x45,d7
+    beq close_shape
+11: cmpi.w #0x45,d7
     beq close_panel
     cmpi.w #0x42,d7
     beq close_panel
@@ -98,6 +104,8 @@ type_from_panel:                | the piano answers from every panel, but writes
     bmi say
     lea m_too_high,a0
     beq say
+    move.b d7,jam_from
+    addq.b #1,jam_from
     move.w sound,d1
     move.w edit_voice,d2
     bsr play_note
@@ -114,6 +122,7 @@ panel_adjust:                   | d0 = -1 or 1
 adjust_table:
     .word adjust_keeper-adjust_table, adjust_sound-adjust_table, adjust_song-adjust_table
     .word adjust_none-adjust_table, adjust_none-adjust_table, adjust_none-adjust_table
+    .word adjust_shape-adjust_table
 adjust_none:
     lea m_no_sides,a0
     bra say
@@ -124,6 +133,8 @@ adjust_sound:
     move.w panel_row,d0
     move.w d0,sound
     bsr keep_voice
+adjust_loud:
+    move.w sound,d0
     subq.w #1,d0
     mulu #I_SIZE,d0
     lea instruments+I_VOLUME,a0
@@ -232,6 +243,7 @@ panel_do:
 do_table:
     .word do_keeper-do_table, do_sound-do_table, do_song-do_table
     .word do_disk-do_table, adjust_none-do_table, say_step-do_table
+    .word do_shape-do_table
 do_sound:
     move.w d5,sound
     bsr keep_voice
@@ -247,6 +259,118 @@ do_sound:
 1:  move.w d5,d1
     move.w edit_voice,d2
     bra play_note
+| ---- One sound, shaped for this song ----
+open_shape:
+    move.w #PANEL_SHAPE,panel
+    move.w #2,panel_row
+    bsr show_panel
+    lea m_shape,a0
+    bra say
+close_shape:
+    move.w #PANEL_SOUNDS,panel
+    move.w sound,panel_row
+    bra draw_panel
+| a0 = the eight bytes of this sound in the song.
+shape_bytes:
+    move.w sound,d0
+    subq.w #1,d0
+    lsl.w #3,d0
+    lea song_header+H_SHAPES,a0
+    adda.w d0,a0
+    rts
+adjust_shape:
+    move.w panel_row,d3
+    subq.w #3,d3
+    bmi 3f
+    cmpi.w #5,d3
+    bcc adjust_none
+    bsr shape_bytes
+    move.b (a0,d3.w),d1
+    add.b d6,d1
+    cmpi.b #9,d1
+    bgt no_further
+    moveq #0,d2
+    tst.w d3                    | only the tuning goes below its middle
+    bne 1f
+    cmpi.b #8,d1
+    bgt no_further
+    moveq #-8,d2
+1:  cmp.b d2,d1
+    blt no_further
+    moveq #STEP_SONG,d0
+    bsr snap_head
+    move.b d1,(a0,d3.w)
+2:  bsr close_step
+    bsr song_volumes
+    bra hear_sound
+3:  bsr adjust_loud
+    bra hear_sound
+do_shape:
+    cmpi.w #9,d5
+    beq hear_sound
+    cmpi.w #12,d5
+    beq undo_any
+    cmpi.w #13,d5
+    beq redo_any
+    lea m_sides,a0
+    cmpi.w #10,d5
+    bne say
+    moveq #STEP_SONG,d0         | as it was built: no shape, and its own loudness
+    bsr snap_head
+    bsr shape_bytes
+    clr.l (a0)+
+    clr.l (a0)
+    lea song_header+H_VOLUMES-1,a0
+    move.w sound,d0
+    clr.b (a0,d0.w)
+    bra 2b
+hear_sound:
+    move.w sound,d5
+    bra do_sound
+row_shape:
+    move.w d5,d0
+    bne 1f
+    lea p_shape,a0
+    bsr add_text
+    move.w sound,d0
+    bsr add_two
+    move.b #32,(a2)+
+    move.w sound,d0
+    bsr sound_name
+    moveq #12,d1
+    bra add_title
+1:  add.w d0,d0
+    add.w d0,d0
+    lea shape_words-4,a0
+    move.l (a0,d0.w),d0
+    beq 9f
+    movea.l d0,a0
+    cmpi.w #2,d5
+    bcs 9f
+    cmpi.w #8,d5
+    bcc add_text
+    moveq #17,d1
+    bsr add_padded
+    cmpi.w #2,d5
+    bne 2f
+    move.w sound,d0
+    subq.w #1,d0
+    mulu #I_SIZE,d0
+    lea instruments+I_VOLUME,a0
+    move.b (a0,d0.l),d0
+    bra 3f
+2:  bsr shape_bytes
+    move.b -3(a0,d5.w),d0
+    bpl 3f
+    move.b #'-',(a2)+
+    neg.b d0
+3:  andi.w #255,d0
+    bra add_number
+9:  rts
+shape_words:
+    .long 0, x_loud, x_tune, x_rise, x_fade, x_wobble, x_from, 0
+    .long x_hear, x_built, 0, s_undo, s_redo, 0, x_song
+
 do_song:
     subq.w #6,d5
     bmi 9f
@@ -271,7 +395,11 @@ insert_place:
     move.w song_place,d1
     lea song_order,a0
     move.b (a0,d1.w),d0
-    bsr insert_pattern
+    move.b play_pattern,d1      | a pattern without a place gets one
+    cmpi.b #SONG_PATTERNS,d1
+    bcc 1f
+    move.b d1,d0
+1:  bsr insert_pattern
     bsr close_step
     lea m_inserted,a0
     bra say
@@ -294,6 +422,8 @@ insert_pattern:
 remove_place:
     bsr may_write
     bne no_write
+    bsr in_place
+    bne has_no_place
     lea m_short,a0
     cmpi.w #1,song_length
     bls say
@@ -315,6 +445,31 @@ remove_place:
     subq.w #1,d0
 4:  bsr go_to_place
     lea m_removed,a0
+    bra say
+has_no_place:
+    lea m_no_place,a0
+    bra say
+
+| Every pattern is taken. Say what frees one: a pattern that has no place only needs clearing.
+say_full:
+    moveq #0,d1
+1:  lea song_order,a0
+    move.w song_length,d2
+    subq.w #1,d2
+2:  cmp.b (a0)+,d1
+    beq 3f
+    dbra d2,2b
+    bsr line_start
+    lea m_full_free,a0
+    bsr add_text
+    move.w d1,d0
+    bsr add_two
+    lea m_full_free2,a0
+    bra say_built
+3:  addq.w #1,d1
+    cmpi.w #SONG_PATTERNS,d1
+    bne 1b
+    lea m_full,a0
     bra say
 
 | A free pattern: the next number, or once all are taken one that is blank and has no place.
@@ -381,10 +536,11 @@ wipe_pattern:
 clone_pattern:
     bsr may_write
     bne no_write
+    bsr in_place
+    bne has_no_place
     bsr free_pattern
-    lea m_full,a0
     tst.w d0
-    bmi say
+    bmi say_full
     move.l d0,-(sp)
     moveq #STEP_SONG,d0
     bsr snap_song
@@ -482,6 +638,7 @@ paint_panel:
 draw_table:
     .word row_keeper-draw_table, row_sounds-draw_table, row_song-draw_table
     .word row_disk-draw_table, row_help-draw_table, row_steps-draw_table
+    .word row_shape-draw_table
 
 row_sounds:
     lea p_sounds,a0

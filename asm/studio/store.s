@@ -131,6 +131,25 @@ song_volumes:
     lea I_SIZE(a1),a1
     lea I_SIZE(a2),a2
     dbra d0,1b
+    lea song_header+H_SHAPES,a0 | and its own shape, held to what the player can do
+    lea sound_shapes,a1
+    moveq #INSTRUMENTS-1,d0
+4:  move.b (a0)+,d1
+    cmpi.b #8,d1
+    ble 5f
+    moveq #8,d1
+5:  cmpi.b #-8,d1
+    bge 6f
+    moveq #-8,d1
+6:  move.b d1,(a1)+
+    moveq #6,d2
+7:  move.b (a0)+,d1
+    cmpi.b #9,d1
+    bls 8f
+    moveq #9,d1
+8:  move.b d1,(a1)+
+    dbra d2,7b
+    dbra d0,4b
     rts
 
 busy:                           | a0 = words to show while the disk turns
@@ -179,6 +198,9 @@ open_blank:
     move.l d0,song_store+H_ID
     bsr new_name
     bsr adopt_song
+    sf panel_focus              | the next key is a note, so it has to land in the pattern
+    bsr draw_cursor
+    bsr draw_hint
     lea m_blank,a0
     bra say
 
@@ -292,6 +314,9 @@ save_shelf:
     lea song_file,a0
     clr.l H_SUM(a0)
     addq.l #1,H_SERIAL(a0)
+    move.l memory_serial,d0
+    addq.l #1,d0
+    move.l d0,H_STAMP(a0)       | so that the newest copy is known without the list of shelves
     moveq #0,d0
     move.w #SONG_BYTES/4-1,d1
 1:  sub.l (a0)+,d0
@@ -397,6 +422,7 @@ same_disk:
 2:  move.w (sp)+,(a0)+
     dbra d0,2b
     move.b (sp)+,memory_side
+    clr.b shelves_hurt
     moveq #0,d0
     rts
 3:  lea MEMORY_SIZE+2(sp),sp
@@ -407,6 +433,7 @@ same_disk:
     st panel_dirty
     bsr drive_off
     lea m_other_disk,a0
+    clr.b shelves_hurt
     bra 7f
 8:  lea m_disk_gone,a0
 6:  move.l a0,-(sp)
@@ -448,14 +475,25 @@ read_memory:
 1:  clr.w (a0)+
     dbra d0,1b
     move.l #MEMORY_MAGIC,memory_block
+    moveq #0,d5                 | tracks that are hurt, not merely blank
     moveq #0,d4
 2:  move.w #MEMORY_TRACK,d0
     add.w d4,d0
     lea verify_buffer,a0
+    move.w d5,-(sp)
     bsr track_read
+    move.w (sp)+,d5
+    addq.w #1,d5
     tst.w d0
     bne 4f
     lea verify_buffer,a0
+    move.w #5632/4-1,d1
+21: tst.l (a0)+
+    bne 22f
+    dbra d1,21b
+    subq.w #1,d5                | never written
+    bra 4f
+22: lea verify_buffer,a0
     cmpi.l #MEMORY_MAGIC,(a0)
     bne 4f
     moveq #0,d0
@@ -464,6 +502,7 @@ read_memory:
     dbra d1,3b
     tst.l d0
     bne 4f
+    subq.w #1,d5
     move.l verify_buffer+8,d0
     cmp.l memory_serial,d0
     bls 4f
@@ -476,6 +515,65 @@ read_memory:
 4:  addq.w #1,d4
     cmpi.w #2,d4
     bne 2b
+    clr.b shelves_hurt
+    tst.l memory_serial
+    bne 9f
+    tst.w d5
+    bne make_list
+9:  rts
+
+| Both copies of the list are gone, but each song carries its name, its number and the count of
+| the save that wrote it. Read the first track of every copy and make the list again.
+make_list:
+    movem.l d4-d7/a3,-(sp)
+    move.b #2,shelves_hurt      | nothing found so far
+    moveq #0,d5                 | shelf
+1:  moveq #0,d6                 | copy
+    moveq #0,d7                 | count of the best copy so far
+2:  move.w d6,d1
+    bsr shelf_track
+    lea verify_buffer,a0
+    movem.l d5-d7,-(sp)
+    bsr track_read
+    movem.l (sp)+,d5-d7
+    tst.w d0
+    bne 5f
+    lea verify_buffer,a3
+    cmpi.l #0x50425331,(a3)
+    bne 5f
+    cmpi.b #32,H_TITLE(a3)
+    bcs 5f
+    move.l H_STAMP(a3),d0
+    bne 3f
+    move.l H_SERIAL(a3),d0      | an old file: how often it was saved
+3:  cmp.l d7,d0
+    bcs 5f
+    move.l d0,d7
+    move.b #1,shelves_hurt
+    lea memory_copy,a0
+    move.b d6,(a0,d5.w)
+    move.w d5,d0
+    lsl.w #2,d0
+    lea memory_ids,a0
+    move.l H_ID(a3),(a0,d0.w)
+    move.w d5,d0
+    mulu #20,d0
+    lea memory_shelves,a0
+    adda.w d0,a0
+    lea H_TITLE(a3),a1
+    moveq #4,d0
+4:  move.l (a1)+,(a0)+
+    dbra d0,4b
+    cmp.l memory_serial,d7
+    bls 5f
+    move.l d7,memory_serial
+5:  addq.w #1,d6
+    cmpi.w #2,d6
+    bne 2b
+    addq.w #1,d5
+    cmpi.w #4,d5
+    bne 1b
+    movem.l (sp)+,d4-d7/a3
     rts
 
 | Returns d0 as track_write does. Serial and sum always name what is on the disk.

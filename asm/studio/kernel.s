@@ -119,6 +119,12 @@ keyboard_interrupt:
     addq.b #1,d1
     andi.b #31,d1
     move.b d1,key_head
+    moveq #127,d1
+    and.w d0,d1
+    lea key_held,a0
+    not.b d0
+    andi.b #0x80,d0
+    move.b d0,(a0,d1.w)
     moveq #2,d0                 | at least 85 us
     bsr wait_lines
     bclr #6,CIAA_CRA
@@ -183,9 +189,19 @@ read_mouse:
     move.w d0,d1
     move.w d2,d0
     lsr.w #1,d0
-    moveq #11,d2
+    move.l mouse_x,d2           | it hides from the keys until the mouse moves
+    cmp.l mouse_was,d2
+    beq 41f
+    move.l d2,mouse_was
+    sf pointer_away
+41: tst.b pointer_away
+    beq 42f
+    clr.l pointer_sprite
+    bra 43f
+42: moveq #11,d2
     lea pointer_sprite,a0
     bsr sprite_place
+43:
     | buttons: bit 0 left, bit 1 right. mouse_hit keeps presses until someone takes them.
     moveq #0,d0
     btst #6,CIAA_PRA
@@ -222,4 +238,5 @@ take_clicks:
 .include "asm/studio/blocks.s"
 .include "asm/studio/panels.s"
 .include "asm/studio/words.s"
+.include "asm/studio/keeper_words.s"
 .include "asm/studio/data.s"

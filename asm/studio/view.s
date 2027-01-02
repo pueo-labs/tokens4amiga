@@ -418,7 +418,7 @@ draw_scopes:
     move.l C_SCOPE(a4),d2
     bsr scope_limit             | a1 = end, d0 = words in the loop
     moveq #0,d5
-    move.w C_VOLUME(a4),d5
+    move.w C_OUTVOL(a4),d5
     tst.b C_LIVE(a4)
     bne 11f
     moveq #0,d5
