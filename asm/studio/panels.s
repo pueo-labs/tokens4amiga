@@ -71,7 +71,16 @@ panel_key:
     jeq 3f
     cmpi.w #0x4f,d7
     jeq 4f
-    | digits hold voices while the keeper's panel is open
+    cmpi.w #0x46,d7
+    jne 12f
+    cmpi.w #PANEL_DISK,panel
+    jne 12f
+    jbsr shelf_of_row
+    lea m_which_shelf,a0
+    jmi say
+    jbsr empty_shelf
+    jra draw_panel
+12: | digits hold voices while the keeper's panel is open
     cmpi.w #PANEL_KEEPER,panel
     jne type_from_panel
     move.w d7,d0
@@ -88,7 +97,10 @@ panel_key:
     jbsr panel_row_ok
     jeq 7b
     move.w d0,panel_row
-    jra paint_panel
+    jbsr paint_panel
+    cmpi.w #PANEL_DISK,panel
+    jeq shelf_words
+    rts
 3:  moveq #1,d0
     jra 8f
 4:  moveq #-1,d0
@@ -157,6 +169,7 @@ adjust_song:
     move.w panel_row,d0
     subq.w #2,d0
     jne 1f
+change_tempo:                   | d6 = -1 or 1
     move.w song_header+H_TEMPO,d1 | tempo
     add.w d6,d1
     cmpi.w #60,d1
@@ -302,7 +315,32 @@ adjust_shape:
     move.b d1,(a0,d3.w)
 2:  jbsr close_step
     jbsr song_volumes
-    jra hear_sound
+    jbsr hear_sound
+| A start slower than the sound is long leaves next to nothing of it. Say so.
+start_too_slow:
+    move.w sound,d0
+    subq.w #1,d0
+    mulu #I_SIZE,d0
+    lea instruments,a0
+    adda.l d0,a0
+    cmpi.w #1,I_LOOPWORDS(a0)   | one that is held has all the time it needs
+    jhi 9f
+    moveq #0,d1
+    move.w I_WORDS(a0),d1
+    divu #83,d1                 | ticks it lasts where it is played as recorded
+    jbsr shape_bytes
+    moveq #0,d0
+    move.b S_RISE(a0),d0
+    jeq 9f
+    add.w d0,d0
+    lea rise_steps,a0
+    move.w (a0,d0.w),d0
+    mulu d1,d0
+    cmpi.l #FULL,d0             | does it ever open all the way?
+    jcc 9f
+    lea m_slow_start,a0
+    jra say
+9:  rts
 3:  jbsr adjust_loud
     jra hear_sound
 do_shape:
@@ -667,19 +705,22 @@ row_sounds:
 9:  rts
 
 row_help:
+    moveq #0,d1
+    move.b help_page,d1
     lea p_help,a0
-    tst.b help_page
     jeq 1f
     lea p_help2,a0
+    cmpi.w #1,d1
+    jeq 1f
+    lea p_help3,a0
 1:  move.w d5,d0
     jeq add_text
     subq.w #1,d0
+    mulu #15,d1
+    add.w d1,d0
     mulu #HELP_LINE,d0
     lea help_lines,a0
-    tst.b help_page
-    jeq 2f
-    lea help_lines2,a0
-2:  adda.w d0,a0
+    adda.w d0,a0
     jra add_text
 
 row_song:
@@ -799,27 +840,149 @@ row_disk:
     jcs 9f
     cmpi.w #15,d0
     jeq 7b
+    lea d_del,a0
     cmpi.w #13,d0
-    jhi 9f
+    jhi add_text
     lea d_save,a0
     jbsr add_text
     move.w d5,d0
     subi.w #10,d0
 | d0 = shelf 0..3: its number and what is on it.
 shelf_name:
-    move.w d0,d2
+    movem.l d5/a3,-(sp)
+    move.w d0,d5
     addq.w #1,d0
     jbsr add_number
     move.b #32,(a2)+
-    lea memory_shelves,a0
-    mulu #20,d2
-    adda.w d2,a0
-    tst.b (a0)
-    jne 1f
+    jbsr shelf_used
+    jne 2f
     lea d_empty,a0
-    jra add_text
-1:  moveq #16,d1
-    jra add_title
+    lea memory_copy,a1
+    tst.b (a1,d5.w)
+    jpl 1f
+    lea d_emptied,a0
+1:  jbsr add_text
+    jra 8f
+2:  move.w d5,d0
+    mulu #20,d0
+    lea memory_shelves,a3
+    adda.w d0,a3
+    jbsr same_name
+    jne 3f
+    movea.l a3,a0
+    moveq #16,d1
+    jbsr add_title
+    jra 8f
+3:  movea.l a3,a0               | two that look alike carry their save numbers
+    moveq #10,d1
+    jbsr add_title
+    move.b #32,(a2)+
+    move.b #'#',(a2)+
+    jbsr save_number
+    jbsr add_number
+8:  movem.l (sp)+,d5/a3
+9:  rts
+| d5 = shelf: d0 = which save of this disk wrote it, 0 when it is not known.
+save_number:
+    move.w d5,d0
+    lsl.w #3,d0
+    lea memory_facts,a0
+    move.l 4(a0,d0.w),d0
+    rts
+| d5 = shelf, a3 = its name: Z clear when another one looks the same in the panel.
+same_name:
+    movem.l d1-d5/a0-a1,-(sp)
+    move.w d5,d4
+    moveq #3,d5
+1:  cmp.w d4,d5
+    jeq 3f
+    jbsr shelf_used
+    jeq 3f
+    move.w d5,d1
+    mulu #20,d1
+    lea memory_shelves,a0
+    adda.w d1,a0
+    movea.l a3,a1
+    moveq #3,d2
+2:  cmpm.l (a0)+,(a1)+
+    jne 3f
+    dbra d2,2b
+    moveq #1,d1
+    jra 4f
+3:  dbra d5,1b
+    moveq #0,d1
+4:  movem.l (sp)+,d1-d5/a0-a1
+    rts
+| d5 = the shelf of the chosen row, minus when it is none. The flags say so too.
+shelf_of_row:
+    move.w panel_row,d5
+    subq.w #5,d5
+    jmi 1f
+    cmpi.w #4,d5
+    jcs 1f
+    subq.w #5,d5
+    cmpi.w #4,d5
+    jcs 1f
+    moveq #-1,d5
+1:  tst.w d5
+    rts
+| What tells the chosen shelf from the others, on the line under the pattern.
+shelf_words:
+    jbsr shelf_of_row
+    jmi 9f
+    jbsr shelf_used
+    jeq 5f
+    jbsr line_start
+    move.w d5,d0
+    addq.w #1,d0
+    jbsr add_number
+    lea t_shelf,a0
+    jbsr add_text
+    move.w d5,d0
+    mulu #20,d0
+    lea memory_shelves,a0
+    adda.w d0,a0
+    move.l a2,-(sp)
+    moveq #20,d1
+    jbsr add_title
+    movea.l (sp)+,a0
+1:  cmpa.l a0,a2                | no spaces after the name
+    jeq 2f
+    cmpi.b #32,-1(a2)
+    jne 2f
+    subq.l #1,a2
+    jra 1b
+2:  move.w d5,d0
+    lsl.w #3,d0
+    lea memory_facts,a1
+    adda.w d0,a1
+    moveq #0,d0
+    move.b (a1),d0
+    jeq 4f                      | saved before this was written down
+    move.b #',',(a2)+
+    move.b #32,(a2)+
+    move.l a1,-(sp)
+    move.w d0,-(sp)
+    jbsr add_number
+    lea t_places,a0
+    cmpi.w #1,(sp)+
+    jne 3f
+    lea t_one_place,a0
+3:  jbsr add_text
+    movea.l (sp)+,a1
+    moveq #0,d0
+    move.b 1(a1),d0
+    jbsr add_number
+    lea t_save_no,a0
+    jbsr add_text
+    jbsr save_number
+    jbsr add_number
+4:  lea m_del_empties,a0
+    jra say_built
+5:  lea memory_copy,a1
+    lea m_is_emptied,a0
+    tst.b (a1,d5.w)
+    jmi say
 9:  rts
 
 | Nothing is replaced on one press when it would cost work. A second RETURN is the yes.
@@ -859,12 +1022,12 @@ will_lose:
     jne 8f
 7:  moveq #0,d0
 9:  rts
-1:  move.w d5,d0
-    subi.w #10,d0
-    move.w d0,d1
-    mulu #20,d0
-    lea memory_shelves,a1
-    tst.b (a1,d0.w)
+1:  move.w d5,d1
+    subi.w #10,d1
+    move.w d5,-(sp)
+    move.w d1,d5
+    jbsr shelf_used
+    movem.w (sp)+,d5
     jeq 9b
     btst d1,home_shelves        | what lies there grew into the song on the desk
     jne 7b

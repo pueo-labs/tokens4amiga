@@ -45,19 +45,38 @@ title_wait:
     jbsr get_key
     move.w d0,d2
     jbsr take_clicks
+    jbsr last_shelf             | d5 = the song to go on with, or minus
     tst.w d0
     jeq 1f
-    cmpi.w #2*236,mouse_y       | a click on the words does what they say
-    jcs to_desk
-    cmpi.w #2*246,mouse_y
-    jcc to_desk
+    move.w #2*236,d1            | a click on the words does what they say
+    tst.w d5
+    jmi 11f
+    cmpi.w #2*246,mouse_y       | the upper line goes on with the last song
+    jcs 3f
+    addi.w #2*10,d1
+11: cmp.w mouse_y,d1
+    jhi to_desk
+    addi.w #2*10,d1
+    cmp.w mouse_y,d1
+    jls to_desk
     cmpi.w #8*40,mouse_x
     jcs to_desk
     jra 2f
 1:  tst.w d2
     jmi title_wait
     cmpi.w #0x59,d2
+    jeq 2f
+    cmpi.w #0x44,d2             | RETURN, when there is something to go on with
     jne to_desk
+    tst.w d5
+    jmi to_desk
+3:  cmpi.w #2*236,mouse_y
+    jcc 31f
+    tst.w d2                    | a click beside the words
+    jmi to_desk
+31: move.b d5,open_first
+    addq.b #1,open_first
+    jra to_desk
 2:  jbsr play_stop
     sf in_title
     jbsr perform
@@ -86,6 +105,12 @@ to_desk:
     jbsr fade_up
     clr.w worst_line
     sf leave_desk
+    moveq #0,d5
+    move.b open_first,d5
+    clr.b open_first
+    subq.w #1,d5
+    jmi 1f
+    jbsr open_shelf
 1:  jbsr desk_step
     tst.b leave_desk
     jeq 1b
@@ -233,7 +258,37 @@ harbour_words:
 title_words:
     lea w_title,a0
     lea w_title2,a1
+    jbsr last_shelf
+    jmi harbour_words
+    jbsr line_start             | the song you left comes first, by name
+    moveq #24,d1
+    lea t_space+1,a0
+    jbsr add_padded
+    lea w_go_on,a0
+    jbsr add_text
+    move.w d5,d0
+    mulu #20,d0
+    lea memory_shelves,a0
+    adda.w d0,a0
+    moveq #20,d1
+    jbsr add_title
+    clr.b (a2)+
+    lea line_buffer,a0
+    lea w_title,a1
     jra harbour_words
+| d5 = the shelf last opened or saved to, or minus. The flags say so too. Keeps the rest.
+last_shelf:
+    moveq #0,d5
+    move.b memory_last,d5
+    subq.w #1,d5
+    jmi 1f
+    cmpi.w #4,d5
+    jcc 2f
+    jbsr shelf_used
+    jne 1f
+2:  moveq #-1,d5
+1:  tst.w d5
+    rts
 
 | ---- The performance ----
 | The desk goes dark and the song plays once from first place to last over the water.
@@ -343,6 +398,7 @@ last_card:
     lea line_buffer,a0
     jra harbour_words
 w_title: .asciz "            SPACE  OPEN THE DESK            F10  HEAR THE SONG THROUGH"
+w_go_on: .asciz "RETURN  GO ON WITH "
 w_title2: .asciz "      FOUR VOICES, TWO SONGS, ONE FLOPPY. YOUR BRIDGE GOES BETWEEN THE BANKS."
 w_blank: .asciz " "
 w_bridge: .asciz "                     THIS IS THE BRIDGE YOU KEPT"

@@ -20,7 +20,8 @@ keeper_reset:
     move.b #0xff,draft_source
     jbsr log_clear
     clr.b keeper_context+K_HELD
-    clr.b next_take
+    jbsr fresh_ways
+    sf wish_chosen              | the song decides what to offer first
     sf switch_wanted
     rts
 
@@ -47,8 +48,18 @@ hold_voice:                     | d0 = voice 0..3
     jeq say
     bchg d0,keeper_context+K_HELD
     st panel_dirty
-    lea n_hold,a0
-    jra say
+    move.w d0,d2
+    jbsr line_start
+    lea t_voice,a0
+    jbsr add_text
+    move.w d2,d0
+    addq.w #1,d0
+    jbsr add_number
+    lea n_is_locked,a0
+    btst d2,keeper_context+K_HELD
+    jne say_built
+    lea n_is_open,a0
+    jra say_built
 keeper_actions:
     .word keeper_ask-keeper_actions, key_switch-keeper_actions, key_context-keeper_actions
     .word keeper_keep-keeper_actions, undo_any-keeper_actions, keeper_drop-keeper_actions
@@ -64,9 +75,13 @@ adjust_keeper:
     jeq say
     move.b keeper_context+K_BRIEF,d0
     add.b d6,d0
-    andi.b #3,d0
-    move.b d0,keeper_context+K_BRIEF
-    clr.b next_take
+    jpl 1f
+    moveq #WISHES-1,d0
+1:  cmpi.b #WISHES,d0
+    jcs 2f
+    moveq #0,d0
+2:  move.b d0,keeper_context+K_BRIEF
+    st wish_chosen
     st panel_dirty
     rts
 
@@ -79,6 +94,7 @@ keeper_ask:
     lea m_long,a0
     cmpi.w #64,song_length
     jcc say
+    jbsr suggest_wish
     jbsr hold_draft              | the take on offer stays within reach
     moveq #-1,d4
     jbsr store_take
@@ -87,35 +103,61 @@ keeper_ask:
     cmpi.b #DRAFT,play_pattern
     jeq 2f
     move.w song_place,keeper_place
-2:  move.b next_take,keeper_context+K_TAKE
-    move.b next_take,card_take
-    move.b keeper_context+K_BRIEF,card_brief
-    move.b keeper_context+K_HELD,card_held
-    clr.l card_learned
-    clr.w steps_count
-    addq.w #1,take_serial
-    jne 20f
-    addq.w #1,take_serial
-20: move.w take_serial,card_serial
-    addq.b #1,next_take
-    cmpi.b #99,next_take
-    jcs 22f
-    clr.b next_take
-22:
-    move.w keeper_place,d0      | places may have gone since the last take
+2:  move.w keeper_place,d0      | places may have gone since the last take
     cmp.w song_length,d0
     jcs 21f
     move.w song_length,d0
     subq.w #1,d0
     move.w d0,keeper_place
-21:  move.w keeper_place,d0
-    lea song_order,a0
-    move.b (a0,d0.w),draft_source
-    addq.w #1,d0
-    cmp.w song_length,d0
-    jcs 3f
-    moveq #0,d0
-3:  move.b (a0,d0.w),keeper_next
+21: jbsr sides_of                | d0 = place
+    move.b d1,draft_source
+    move.b d2,keeper_next
+    lea ways_at,a0              | another wish, or other sides: every idea is fresh again
+    move.b keeper_context+K_BRIEF,d0
+    cmp.b (a0),d0
+    jne 22f
+    cmp.b 1(a0),d1
+    jne 22f
+    cmp.b 2(a0),d2
+    jeq 23f
+22: jbsr fresh_ways
+23: move.b keeper_context+K_BRIEF,ways_at
+    move.b draft_source,ways_at+1
+    move.b keeper_next,ways_at+2
+    move.b next_take,d0
+    add.b ideas_skipped,d0
+    move.b d0,keeper_context+K_TAKE
+    clr.b tried_again
+    move.b next_take,card_take
+    move.b keeper_context+K_BRIEF,card_brief
+    move.b keeper_context+K_HELD,card_held
+    move.l #patterns+DRAFT*PATTERN_BYTES,draft_at
+    jbsr listen
+    jbsr what_is_missing         | said plainly, and before anything is touched
+    jeq 24f
+    tst.b wish_chosen            | our own suggestion must not end in a refusal
+    jne 231f
+    cmpi.b #W_BREAK,keeper_context+K_BRIEF
+    jeq 231f
+    move.b #W_BREAK,keeper_context+K_BRIEF
+    st panel_dirty
+    jra 22b
+231: move.l a0,-(sp)
+    jbsr restore_draft
+    st panel_dirty
+    movea.l (sp)+,a0
+    jra say
+24: addq.b #1,next_take
+    cmpi.b #99,next_take
+    jcs 25f
+    clr.b next_take
+25: addq.w #1,take_serial
+    jne 26f
+    addq.w #1,take_serial
+26: move.w take_serial,card_serial
+start_take:
+    clr.l card_learned
+    clr.w steps_count
     lea keeper_context,a0
     clr.b K_STEP(a0)
     clr.b K_LAST(a0)
@@ -123,16 +165,19 @@ keeper_ask:
     clr.b K_CLASH(a0)
     clr.b K_CALLS(a0)
     clr.b K_MENDED(a0)
+    clr.b mended_out
+    clr.b left_alone
+    clr.b ideas_heard
+    st hear_at
     clr.l tools_used
     clr.w keeper_cells
     lea used_shapes,a1
     moveq #TOOLS-1,d0
-23: clr.b (a1)+
-    dbra d0,23b
+27: clr.b (a1)+
+    dbra d0,27b
     | the draft starts with only what you hold
     moveq #DRAFT,d0
     jbsr wipe_pattern
-    jbsr listen
     jbsr copy_held
     jbsr form_for_held
     move.b #KEEPER_WORKING,keeper_state
@@ -140,6 +185,142 @@ keeper_ask:
     st panel_dirty
     jbsr log_clear
     jra log_heard
+
+| d0 = place. d1 = the pattern there, d2 = the one after it, round at the end. Keeps d0.
+sides_of:
+    move.l a0,-(sp)
+    lea song_order,a0
+    moveq #0,d1
+    moveq #0,d2
+    move.b (a0,d0.w),d1
+    move.w d0,-(sp)
+    addq.w #1,d0
+    cmp.w song_length,d0
+    jcs 1f
+    moveq #0,d0
+1:  move.b (a0,d0.w),d2
+    move.w (sp)+,d0
+    movea.l (sp)+,a0
+    rts
+
+| The ideas already used count against themselves only while the question stays the same.
+fresh_ways:
+    move.l a0,-(sp)
+    clr.b next_take
+    clr.b ideas_skipped
+    lea take_sums,a0
+    moveq #SUMS-1,d0
+2:  clr.l (a0)+
+    dbra d0,2b
+    lea ways_used,a0
+    moveq #TOOLS-1,d0
+1:  clr.l (a0)+
+    dbra d0,1b
+    movea.l (sp)+,a0
+    rts
+
+| d0 = pattern. d0 = bit n for each role n that has a note in it, as in K_HAVE.
+pattern_roles:
+    movem.l d1-d3/d6-d7/a0,-(sp)
+    move.w d0,d6
+    moveq #0,d3
+    moveq #3,d7
+1:  move.w d6,d0
+    jbsr voice_role_in
+    bset d0,d3
+    dbra d7,1b
+    andi.w #HAS_DRUMS+HAS_BASS+HAS_CHORDS+HAS_TUNE,d3
+    move.w d3,d0
+    movem.l (sp)+,d1-d3/d6-d7/a0
+    rts
+
+| Until a hand has picked a wish, the one that suits what is there stands on the panel. It looks
+| at the two sides of this place, and only when no draft is on offer.
+suggest_wish:
+    tst.b wish_chosen
+    jne 9f
+    tst.b keeper_state
+    jne 9f
+    movem.l d0-d3,-(sp)
+    move.w song_place,d0
+    jbsr sides_of
+    move.w d1,d0
+    jbsr pattern_roles
+    move.w d0,d3
+    move.w d2,d0
+    jbsr pattern_roles
+    or.w d0,d3
+    moveq #W_BREAK,d2           | only a beat, or a whole song
+    move.w d3,d0
+    andi.w #HAS_BASS+HAS_CHORDS+HAS_TUNE,d0
+    jeq 1f
+    moveq #W_BAND,d2            | notes, and no bass under them
+    btst #ROLE_BASS,d3
+    jeq 2f
+    moveq #W_ANSWER,d2          | a bass that nobody has answered yet
+    btst #ROLE_LEAD,d3
+    jeq 2f
+    moveq #W_BAND,d2            | a bass and a tune, and nobody else
+    move.w d3,d0
+    andi.w #HAS_DRUMS+HAS_CHORDS,d0
+    jeq 2f
+    moveq #W_BREAK,d2
+    jra 2f
+1:  tst.w d3
+    jne 2f
+    moveq #W_BAND,d2            | an empty sheet
+2:  cmp.b keeper_context+K_BRIEF,d2
+    jeq 3f
+    move.b d2,keeper_context+K_BRIEF
+    st panel_dirty
+3:  movem.l (sp)+,d0-d3
+9:  rts
+
+| After listen. Z set when this wish has what it needs, else a0 = what is missing.
+what_is_missing:
+    moveq #0,d0
+    move.b sides_have,d0
+    lea n_blank,a0
+    tst.b d0
+    jeq 8f
+    moveq #0,d1
+    move.b keeper_context+K_BRIEF,d1
+    jeq 1f
+    subq.w #W_LIFT,d1
+    jeq 2f
+    subq.w #W_TURN-W_LIFT,d1
+    jeq 3f
+    subq.w #W_BAND-W_TURN,d1
+    jeq 4f
+    jra 7f                      | anything can be broken down
+1:  lea n_no_bass,a0
+    btst #ROLE_BASS,keeper_context+K_HAVE
+    jeq 8f
+    jra 5f
+2:  lea n_no_lift,a0
+    moveq #HAS_BASS+HAS_CHORDS+HAS_TUNE,d0
+    and.b keeper_context+K_HAVE,d0
+    jeq 8f
+5:  lea n_no_room,a0
+    tst.b voice_for+ROLE_LEAD
+    jmi 8f
+    jra 7f
+3:  lea n_no_tune,a0
+    btst #ROLE_LEAD,keeper_context+K_HAVE
+    jeq 8f
+    jra 7f
+4:  lea n_no_notes,a0
+    andi.w #HAS_BASS+HAS_CHORDS+HAS_TUNE,d0
+    jeq 8f
+    lea n_band_here,a0
+    move.b keeper_context+K_HAVE,d0
+    andi.w #HAS_DRUMS+HAS_BASS+HAS_CHORDS,d0
+    cmpi.w #HAS_DRUMS+HAS_BASS+HAS_CHORDS,d0
+    jeq 8f
+7:  moveq #0,d0
+    rts
+8:  moveq #1,d0
+    rts
 
 keeper_cancel:
     cmpi.b #KEEPER_WORKING,keeper_state
@@ -153,6 +334,8 @@ give_up:                        | a0 = words: everything is as it was before the
     st panel_dirty
     movea.l (sp)+,a0
     cmpi.b #KEEPER_OFFER,keeper_state
+    jne say
+    cmpa.l #n_stopped,a0        | a reason of its own is worth more than that
     jne say
     lea n_stopped_offer,a0
     jra say
@@ -198,7 +381,23 @@ back_to_a:
     jne 1f
     jbsr play_stop
 1:  move.b draft_source,play_pattern
+    move.w keeper_place,song_place
     st view_pattern
+    rts
+
+| While A, the draft and B take turns, the place in the song is the one you hear. The draft counts
+| as part of A's.
+place_of_step:
+    move.w d0,-(sp)
+    move.w keeper_place,d0
+    cmpi.b #2,place_step
+    jcs 1f
+    addq.w #1,d0
+    cmp.w song_length,d0
+    jcs 1f
+    moveq #0,d0
+1:  move.w d0,song_place
+    move.w (sp)+,d0
     rts
 
 keeper_drop:
@@ -254,8 +453,17 @@ keeper_keep:
     jbsr push_draft              | the same step: one CTRL Z brings the offer back too
     addq.w #1,memory_kept
     jbsr draft_follows
-    lea n_kept,a0
+    jbsr kept_words
     jra say
+| a0 = where the bridge at this place of the song has gone.
+kept_words:
+    lea n_kept,a0
+    move.w song_place,d0
+    addq.w #1,d0
+    cmp.w song_length,d0
+    jcs 1f
+    lea n_kept_end,a0
+1:  rts
 
 unkeep:                         | the bridge goes out again; another disk never counted it
     move.b step_head+S_TASTES,d0
@@ -311,10 +519,11 @@ store_take:
     movem.l (sp)+,d0-d5/a0-a1
 9:  rts
 
-| d0 = how many other takes can be called back.
+| d0 = how many other takes can be called back, d1 = how many of them came before this one.
 count_takes:
-    movem.l d1-d3/a1,-(sp)
+    movem.l d2-d4/a1,-(sp)
     moveq #0,d3
+    moveq #0,d4
     moveq #TAKES_KEPT-1,d1
 1:  jbsr take_card
     move.w SERIAL(a1),d2
@@ -323,10 +532,13 @@ count_takes:
     jne 11f
     cmp.w card_serial,d2
     jeq 2f
+    jcc 11f
+    addq.w #1,d4
 11: addq.w #1,d3
 2:  dbra d1,1b
     move.w d3,d0
-    movem.l (sp)+,d1-d3/a1
+    move.w d4,d1
+    movem.l (sp)+,d2-d4/a1
     rts
 
 | d6 = -1 for the take before this one, 1 for the one after it.
@@ -393,7 +605,7 @@ recall_take:
 | Everything that letting go has taught, gone.
 keeper_forget:
     lea memory_tastes,a0
-    moveq #80/4-1,d0
+    moveq #TOOLS-1,d0
     moveq #0,d1
 1:  or.l (a0),d1
     clr.l (a0)+
@@ -411,6 +623,7 @@ keeper_forget:
 key_switch:
     cmpi.b #KEEPER_OFFER,keeper_state
     jne no_draft
+    move.w keeper_place,song_place | both sides of this switch belong to A's place
     moveq #DRAFT,d0
     cmpi.b #DRAFT,play_pattern
     jne 1f
@@ -444,6 +657,7 @@ key_context:
     move.b keeper_next,place_list+2
     clr.b place_step
     move.b draft_source,play_pattern
+    jbsr place_of_step
     moveq #PLAY_PLACE,d0
     moveq #32,d1                | from half way through A
     jbsr play_start
@@ -506,6 +720,8 @@ unlearn:
 keeper_step:
     cmpi.b #KEEPER_WORKING,keeper_state
     jne 9f
+    tst.b hear_at               | listening to its own ideas, one a frame
+    jpl hear_one
     tst.w keeper_wait
     jeq 1f
     subq.w #1,keeper_wait
@@ -516,28 +732,17 @@ keeper_step:
     andi.w #3,d0
     jne 9b
 2:  move.w #10,keeper_wait
-    | the policy sees a copy of what you liked, and nothing it could damage
-    lea keeper_context,a0
-    lea memory_tastes,a1
-    lea K_LIKES(a0),a2
-    moveq #80/4-1,d0
-3:  move.l (a1)+,(a2)+
+    | The policy sees a copy of what you let go, and nothing it could damage. What earlier takes of
+    | this same question used counts against it too, for as long as the question stays the same.
+    lea memory_tastes,a0
+    lea ways_used,a1
+    lea keeper_context+K_LIKES,a2
+    moveq #TOOLS*4-1,d0
+3:  move.b (a0)+,d1
+    sub.b (a1)+,d1
+    move.b d1,(a2)+
     dbra d0,3b
-    | Another take of the same wish: what the draft before it used goes to the back of the line,
-    | for this draft only. Nothing is learned from asking again.
-    move.b card_before+BRIEF,d0
-    cmp.b card_brief,d0
-    jne 29f
-    lea card_before+WAYS,a1
-    lea K_LIKES(a0),a2
-    moveq #TOOLS-1,d0
-27: moveq #0,d1
-    move.b (a1)+,d1             | way plus one, or 0
-    jeq 28f
-    subq.b #8,-1(a2,d1.w)
-28: addq.l #4,a2
-    dbra d0,27b
-29:
+    lea keeper_context,a0
     movea.l policy_entry,a1
     movem.l d2-d7/a3-a6,-(sp)
     jsr (a1)
@@ -553,8 +758,7 @@ keeper_step:
     addq.b #1,K_CALLS(a4)
     andi.w #3,d1
     move.w d1,tool_shape
-    clr.b tool_reason
-    sf borrowed
+    jbsr tool_fresh
     move.w d0,d7                | tool
     cmpi.w #T_MEND_KEY,d7
     jeq 4f
@@ -563,17 +767,22 @@ keeper_step:
     cmpi.w #T_BACK,d7
     jeq 4f
     addq.b #1,K_STEP(a4)        | mending does not use up the plan
-    clr.b K_MENDED(a4)          | and each new step may be mended afresh
+    move.b mended_out,K_MENDED(a4) | and each new step may be mended afresh
 4:  move.b d7,K_LAST(a4)
-    | a held voice
+    cmpi.w #T_HEAR,d7
+    jne 41f
+    lea n_none_good,a0          | it has heard them, and wants none of them
+    tst.b ideas_heard
+    jne give_up
+    jra hear_start
+41: | a held voice
     jbsr tool_voice
     jmi 5f
     btst d0,K_HELD(a4)
     jeq 5f
     moveq #R_HELD,d0
     jra log_tool
-5:  clr.w cells_written
-    cmpi.w #T_BACK,d7
+5:  cmpi.w #T_BACK,d7
     jeq 6f
     moveq #BACKUP,d0
     moveq #DRAFT,d1
@@ -586,7 +795,7 @@ keeper_step:
     jsr (a0)
     move.w (sp)+,d7
     move.w cells_written,d0
-    jeq 7f
+    jeq 61f
     move.l tools_used,d1
     bset d7,d1
     move.l d1,tools_used
@@ -594,6 +803,10 @@ keeper_step:
     move.w tool_shape,d1
     addq.w #1,d1
     move.b d1,(a0,d7.w)
+    jra 7f
+61: cmpi.w #T_MEND_CLASH,d7     | a rub that cannot be mended is not tried again in this draft
+    jne 7f
+    move.b #2,mended_out
 7:  move.w d7,-(sp)
     jbsr observe
     move.w (sp)+,d7
@@ -602,21 +815,27 @@ keeper_step:
     | the bridge grows with the draft
     moveq #0,d0
     move.b keeper_context+K_STEP,d0
-    addq.w #2,d0
+    addq.w #1,d0
     cmpi.w #9,d0
     jls 8f
     moveq #9,d0
 8:  jbsr show_span
-    moveq #R_NEEDLESS,d0
-    tst.w cells_written
-    jeq log_tool
     moveq #0,d0
+    tst.w cells_written
+    jne log_tool
+    move.b tool_reason,d0
+    jne log_tool
+    tst.b left_alone            | that it looked and changed nothing is worth saying once
+    jne 9f
+    st left_alone
+    moveq #R_NEEDLESS,d0
     jra log_tool
+9:  rts
 refuse:
     lea n_unknown,a0
     jra give_up
 
-tool_roles: .byte 0,1,2,2,3,4,4,0,1,2,4,0,0,0,1,4,4
+tool_roles: .byte 0,1,2,2,3,4,4,0,1,2,4,0,0,0,1,4,4,2,0,1,4,4,3,0
     .balign 2
 
 | d7 = tool. d0 = the voice it writes, or minus when it works on several.
@@ -636,7 +855,34 @@ keeper_done:
     lea n_empty,a0
     tst.w keeper_cells
     jeq give_up
-    move.b #KEEPER_OFFER,keeper_state
+    | So that the next take goes another way. The plain lists move on by themselves, one against
+    | the other; only the tools that were weighed need to know what has had its turn.
+    lea used_shapes,a0
+    lea ways_used,a1
+    move.l #WEIGHED_TOOLS,d2
+    moveq #TOOLS-1,d0
+0:  moveq #0,d1
+    move.b (a0)+,d1
+    lsr.l #1,d2
+    jcc 6f
+    tst.b d1
+    jeq 6f
+    cmpi.b #100,-1(a1,d1.w)
+    jcc 6f
+    addq.b #1,-1(a1,d1.w)
+6:  addq.l #4,a1
+    dbra d0,0b
+    jbsr came_before            | the same bridge twice helps nobody: go on with the next ideas
+    sne new_take
+    jne 7f
+    cmpi.b #5,tried_again
+    jcc 7f
+    addq.b #1,tried_again
+    addq.b #1,ideas_skipped
+    addq.b #1,keeper_context+K_TAKE
+    jbsr listen                 | some tools claim a voice for the rest of a take
+    jra start_take
+7:  move.b #KEEPER_OFFER,keeper_state
     moveq #STEP_TAKE,d0
     jbsr close_draft
     moveq #9,d0
@@ -649,7 +895,10 @@ keeper_done:
 2:  jbsr draw_panel              | the panel first, so it never disagrees with the words
     sf panel_dirty
     lea n_ready,a0
-    jbsr say
+    tst.b new_take
+    jne 21f
+    lea n_no_more,a0
+21: jbsr say
     tst.b playing
     jeq 3f
     cmpi.b #PLAY_PLACE,playing
@@ -658,6 +907,29 @@ keeper_done:
     move.b #DRAFT,switch_to     | you hear it at the next bar line
     st switch_wanted
 3:  rts
+
+| Z set when the draft is the same as one of the last takes of this question. If not, it is the
+| newest of them from now on.
+.equ SUMS, 8
+came_before:
+    lea patterns+DRAFT*PATTERN_BYTES,a0
+    moveq #1,d1
+    move.w #PATTERN_BYTES/4-1,d0
+1:  rol.l #1,d1
+    add.l (a0)+,d1
+    dbra d0,1b
+    lea take_sums,a0
+    moveq #SUMS-1,d0
+2:  cmp.l (a0)+,d1
+    dbeq d0,2b
+    jeq 9f
+    lea take_sums+SUMS*4,a0
+    moveq #SUMS-2,d0
+3:  move.l -8(a0),-(a0)
+    dbra d0,3b
+    move.l d1,-(a0)
+    moveq #1,d0
+9:  rts
 
 | Is there a finished bridge in this song?
 span_for_song:
@@ -690,9 +962,6 @@ bridges_standing:
 | Who plays what, and in which key.
 listen:
     movem.l d2-d7/a2-a4,-(sp)
-    lea voice_for,a2
-    move.l #0xff000102,(a2)     | defaults: voices 1 to 4 in role order
-    move.b #3,4(a2)
     lea voice_in_b,a3
     move.l #0xffffffff,(a3)
     move.b #0xff,4(a3)
@@ -705,30 +974,138 @@ listen:
     lea voice_in_a,a4
     move.l #0xffffffff,(a4)
     move.b #0xff,4(a4)
+    moveq #0,d5                 | bit n: voice n has notes in A
     moveq #3,d7
 2:  moveq #0,d0
     move.b draft_source,d0
     jbsr voice_role_in
-    move.b d7,(a4,d0.w)
+    tst.w d0
+    jeq 21f
+    bset d7,d5
+21: move.b d7,(a4,d0.w)
     dbra d7,2b
-    moveq #4,d1                 | the draft uses A's layout where A has one
-3:  move.b (a4,d1.w),d0
-    jmi 4f
-    move.b d0,(a2,d1.w)
-4:  subq.w #1,d1
+    move.b #0xff,(a3)
+    move.b #0xff,(a4)
+    | The draft uses A's layout where A has one, else B's where that voice is free, else the usual
+    | seat, else any free one. Nobody is ever written over to make room.
+    lea voice_for,a2
+    move.l #0xffffffff,(a2)
+    move.b #0xff,4(a2)
+    move.w d5,d6                | voices taken
+    moveq #1,d1
+3:  move.b (a4,d1.w),(a2,d1.w)
+    addq.w #1,d1
+    cmpi.w #5,d1
     jne 3b
+    cmpi.b #W_BAND,keeper_context+K_BRIEF
+    jeq 30f
+    cmpi.b #W_BREAK,keeper_context+K_BRIEF
+    jeq 30f
+    moveq #ROLE_LEAD,d1         | the other wishes live by their tune: it is seated first
+    tst.b (a2,d1.w)
+    jpl 30f
+    move.b (a3,d1.w),d0
+    jmi 301f
+    bset d0,d6
+    jeq 302f
+301: jbsr free_seat
+302: move.b d0,(a2,d1.w)
+30: moveq #1,d1
+31: tst.b (a2,d1.w)
+    jpl 32f
+    move.b (a3,d1.w),d0
+    jmi 32f
+    bset d0,d6
+    jne 32f
+    move.b d0,(a2,d1.w)
+32: addq.w #1,d1
+    cmpi.w #5,d1
+    jne 31b
+    moveq #1,d1
+33: tst.b (a2,d1.w)
+    jpl 36f
+    jbsr free_seat
+    move.b d0,(a2,d1.w)
+36: addq.w #1,d1
+    cmpi.w #5,d1
+    jne 33b
+    | a second voice with the same job stays as it was written
+    clr.b fixed_voices
+    cmpi.b #W_BAND,keeper_context+K_BRIEF
+    jeq 38f                     | that wish keeps all of A anyway
+    move.w d5,d0
+    moveq #1,d1
+37: move.b (a4,d1.w),d2
+    jmi 371f
+    bclr d2,d0
+371: addq.w #1,d1
+    cmpi.w #5,d1
+    jne 37b
+    move.b d0,fixed_voices
+38: | What there is to work with. What you wrote has to be enough for a band; any other wish
+    | may borrow from B. A part that has no voice to go to cannot be worked on.
+    moveq #0,d0
+    move.b draft_source,d0
+    jbsr pattern_roles
+    move.w d0,d2
+    cmpi.b #W_BAND,keeper_context+K_BRIEF
+    jeq 39f
+    moveq #0,d0
+    move.b keeper_next,d0
+    jbsr pattern_roles
+    or.w d0,d2
+39: move.b d2,sides_have
+    moveq #1,d1
+391: tst.b (a2,d1.w)
+    jpl 393f
+    bclr d1,d2
+    cmpi.b #W_BAND,keeper_context+K_BRIEF
+    jne 393f
+    bset d1,d2
+393: addq.w #1,d1
+    cmpi.w #5,d1
+    jne 391b
+    move.b d2,keeper_context+K_HAVE
     | weigh the pitch classes of both patterns
-    lea pitch_weight,a0
-    moveq #11,d0
-5:  clr.w (a0)+
-    dbra d0,5b
+    jbsr weigh_nothing
     moveq #0,d0
     move.b draft_source,d0
     jbsr weigh_pattern
     moveq #0,d0
     move.b keeper_next,d0
     jbsr weigh_pattern
-    | the best of twelve sets of seven notes
+    jbsr best_key
+    move.b d3,key_tonic
+    move.b d4,key_minor
+    move.w d5,d0
+    jbsr build_scale
+    movem.l (sp)+,d2-d7/a2-a4
+    rts
+
+| d1 = role, d6 = voices taken: d0 = its usual seat, or any other free one, or minus.
+free_seat:
+    move.w d1,d0
+    subq.w #1,d0
+    bset d0,d6
+    jeq 2f
+    moveq #0,d0
+1:  bset d0,d6
+    jeq 2f
+    addq.w #1,d0
+    cmpi.w #4,d0
+    jne 1b
+    moveq #-1,d0
+2:  rts
+
+weigh_nothing:
+    lea pitch_weight,a0
+    moveq #11,d0
+5:  clr.w (a0)+
+    dbra d0,5b
+    rts
+| From pitch_weight: d5 = the best of twelve sets of seven notes, d3 = its home, d4 = minor or not.
+| Uses d0 to d7.
+best_key:
     moveq #-1,d6                | best score
     moveq #0,d7                 | tonic tried
 6:  moveq #0,d2
@@ -741,8 +1118,15 @@ listen:
     add.w d0,d2
     dbra d1,7b
     cmp.w d6,d2
+    jlt 8f
+    move.w d7,d0                | and of two that fit as well, the one whose home is heavier
+    jbsr home_weight
+    cmp.w d6,d2
+    jgt 71f
+    cmp.w d3,d0
     jle 8f
-    move.w d2,d6
+71: move.w d2,d6
+    move.w d0,d3
     move.w d7,d5
 8:  addq.w #1,d7
     cmpi.w #12,d7
@@ -754,22 +1138,30 @@ listen:
     move.w d5,d0
     addi.w #9,d0
     jbsr weight_at
-    sf key_minor
+    sf d4
     move.w d5,d3
     cmp.w d2,d0
-    jcs 9f
-    st key_minor
+    jls 9f
+    st d4
     addi.w #9,d3
     cmpi.w #12,d3
     jcs 9f
     subi.w #12,d3
-9:  move.b d3,key_tonic
-    move.w d5,d0
-    jbsr build_scale
-    movem.l (sp)+,d2-d7/a2-a4
-    rts
+9:  rts
 major_steps: .byte 0,2,4,5,7,9,11
     .balign 2
+home_weight:                    | d0 = a major set: the weight of its home, major or minor
+    move.w d1,-(sp)
+    move.w d0,d1
+    jbsr weight_at
+    exg d0,d1
+    addi.w #9,d0
+    jbsr weight_at
+    cmp.w d1,d0
+    jcc 1f
+    move.w d1,d0
+1:  move.w (sp)+,d1
+    rts
 weight_at:                      | d0 = pitch class 0..23
     cmpi.w #12,d0
     jcs 1f
@@ -862,7 +1254,7 @@ build_scale:
     cmpi.w #37,d2
     jne 1b
     move.b d3,scale_size
-    move.b #1,(a2)
+    move.b 1(a2),(a2)           | what lies under the lowest step goes up to it
     movem.l (sp)+,d2-d4/a2-a3
     rts
 
@@ -875,6 +1267,8 @@ draft_put:
     cmpi.w #4,d1
     jcc 9f
     btst d1,keeper_context+K_HELD
+    jne 9f
+    btst d1,fixed_voices
     jne 9f
     move.l d2,d3
     rol.l #8,d3
@@ -889,7 +1283,7 @@ draft_put:
     lsl.w #4,d0
     lsl.w #2,d1
     add.w d1,d0
-    lea patterns+DRAFT*PATTERN_BYTES,a0
+    movea.l draft_at,a0
     cmp.l (a0,d0.w),d2
     jeq 9f
     move.l d2,(a0,d0.w)
@@ -935,8 +1329,10 @@ copy_held:
     movem.l d2-d7/a2,-(sp)
     moveq #3,d7
 1:  btst d7,keeper_context+K_HELD
+    jne 11f
+    btst d7,fixed_voices
     jeq 3f
-    moveq #0,d0                 | held voices are laid down directly, before any tool
+11: moveq #0,d0                 | held voices are laid down directly, before any tool
     move.b draft_source,d0
     move.w d7,d1
     jbsr voice_cells
@@ -968,7 +1364,8 @@ tool_table:
     .word tool_harmony-tool_table, tool_turn-tool_table, tool_echo-tool_table, tool_thin-tool_table
     .word tool_fill-tool_table, tool_walk-tool_table, tool_swell-tool_table, tool_mend_key-tool_table
     .word tool_mend_clash-tool_table, tool_back-tool_table, tool_half-tool_table, tool_climb-tool_table
-    .word tool_reply-tool_table
+    .word tool_reply-tool_table, tool_under-tool_table, tool_keep-tool_table, tool_pulse-tool_table
+    .word tool_sing-tool_table, tool_rise-tool_table, tool_pad-tool_table, tool_none-tool_table
 tool_none:
     rts
 
@@ -985,12 +1382,14 @@ half_maps:
 | Chords and bass must come from the same bars. If you hold either, both follow A.
 form_for_held:
     clr.b draft_form
-    moveq #0,d0
+    moveq #0,d0                 | (a voice that is missing is 255, and that bit is never set)
     move.b voice_for+ROLE_CHORD,d0
     btst d0,keeper_context+K_HELD
     jne 1f
     move.b voice_for+ROLE_BASS,d0
     btst d0,keeper_context+K_HELD
+    jne 1f
+    tst.b fixed_voices
     jeq 2f
 1:  move.b #FORM_HELD,draft_form
 2:  rts
@@ -1006,7 +1405,8 @@ bar_source:
     st borrowed
     jbsr 5f
     jeq 9f
-1:  moveq #0,d0
+1:  move.b d3,real_bar
+    moveq #0,d0
     move.b draft_source,d0
     btst #2,d3
     jeq 2f
@@ -1103,15 +1503,17 @@ tool_answer:
     jbsr form_bar
     moveq #0,d0
     move.b (a2),d0
-    jbsr bar_source
-    jeq 9f
     move.w d7,d4
     lsl.w #4,d4
-    move.w tool_shape,d0
+    tst.w tool_shape
     jne 3f
+    jbsr bar_source             | as written, and a rest is written too
+    jeq 9f
     jbsr copy_bar
     jra 4f
-3:  jbsr bass_bar
+3:  jbsr near_source            | the other ways need notes to work with
+    jeq 9f
+    jbsr bass_bar
 4:  addq.w #1,d7
     dbra d6,2b
 9:  rts
@@ -1208,249 +1610,6 @@ set_note:
     or.l d0,d2
     rts
 
-| ---- Tune ----
-| Four bars, each: where from and how, then steps of the key to move it.
-turn_ways:
-    .byte MIRROR,0, MIRROR+1,0, FROM_B,0, MIRROR+SOFTLY+FROM_B,0
-    .byte BY_FORM+MIRROR,0, BY_FORM+MIRROR+1,0, BY_FORM+MIRROR+2,0, BY_FORM+MIRROR+3,0
-    .byte BACKWARD,0, BACKWARD+1,0, FROM_B,0, FROM_B+1,0
-    .byte MIRROR+BACKWARD+2,0, MIRROR+BACKWARD+3,0, MIRROR+FROM_B,0, FROM_B+1,0
-echo_ways:
-    .byte BY_FORM,0, BY_FORM+SOFTLY,0, BY_FORM+2,0, BY_FORM+SOFTLY+2,0
-    .byte BY_FORM+1,0, BY_FORM+SOFTLY+1,0, BY_FORM+3,0, BY_FORM+SOFTLY+3,0
-    .byte 0,0, SOFTLY,2, FROM_B,0, SOFTLY+FROM_B,2
-    .byte BY_FORM+HALVES,0, BY_FORM+HALVES+1,0, BY_FORM+HALVES+2,0, BY_FORM+HALVES+3,0
-climb_ways:
-    .byte 0,0, 0,1, 0,2, 0,3
-    .byte 0,0, 0,-1, 0,-2, 0,-3
-    .byte FROM_B,-3, FROM_B,-2, FROM_B,-1, FROM_B,0
-    .byte 0,0, 0,2, FROM_B,-2, FROM_B,0
-    .balign 2
-tool_turn:
-    lea turn_ways(pc),a3
-    jra 1f
-tool_echo:
-    lea echo_ways(pc),a3
-    jra 1f
-tool_climb:
-    lea climb_ways(pc),a3
-1:  move.w tool_shape,d0
-    lsl.w #3,d0
-    adda.w d0,a3
-    moveq #0,d7
-2:  moveq #0,d6
-    move.b (a3)+,d6
-    move.b (a3)+,d5
-    ext.w d5
-    move.w d6,d0
-    andi.w #7,d0
-    btst #7,d6
-    jeq 3f
-    jbsr form_bar                | d0 is the bar whose chord this is
-    move.b (a2),d0
-3:  jbsr tune_source
-    jeq 4f
-    jbsr tune_bar
-4:  addq.w #1,d7
-    cmpi.w #4,d7
-    jne 2b
-    rts
-
-| d0 = a bar. a0 = that bar of the tune, or the nearest that has notes in it, and
-| d0 = the bar it really is. Z set when there is no tune anywhere.
-tune_source:
-    movem.l d1-d4,-(sp)
-    move.w d0,d3
-    moveq #0,d4
-1:  move.b nearby(pc,d4.w),d0
-    eor.w d3,d0
-    andi.w #7,d0
-    moveq #ROLE_LEAD,d2
-    move.w d0,d1
-    jbsr bar_source
-    jeq 9f
-    move.l a0,-(sp)
-    moveq #15,d2
-2:  move.b (a0),d0
-    jeq 3f
-    cmpi.b #NOTE_OFF,d0
-    jne 4f
-3:  lea 16(a0),a0
-    dbra d2,2b
-    addq.l #4,sp
-    st borrowed
-    addq.w #1,d4
-    cmpi.w #8,d4
-    jne 1b
-    moveq #0,d0
-    jra 9f
-4:  movea.l (sp)+,a0
-    move.w d1,d0
-    moveq #1,d1
-9:  movem.l (sp)+,d1-d4
-    rts
-nearby: .byte 0,4,1,5,2,6,3,7
-    .balign 2
-
-| a0 = source bar, d0 = which bar that is, d5 = steps, d6 = how, d7 = bar of the draft.
-tune_bar:
-    movem.l d3-d7/a2-a4,-(sp)
-    movea.l a0,a4
-    move.w d0,d1
-    move.w d7,d0
-    jbsr form_bar
-    moveq #0,d0
-    move.b (a2),d0
-    cmp.w d0,d1                 | a bar of tune over its own chord needs no care
-    jne 1f
-    move.w d6,d0
-    andi.w #SOFTLY+MIRROR+BACKWARD+HALVES,d0
-    jne 1f
-    tst.w d5
-    jne 1f
-    tst.b borrowed
-    jne 1f
-    bset #8,d6
-1:  lsl.w #4,d7                 | first row
-    moveq #0,d4                 | pivot of the mirror
-    moveq #0,d3                 | row in the bar
-2:  move.w d3,d0
-    btst #5,d6
-    jeq 3f
-    neg.w d0                    | backward, but the first beat stays first
-    andi.w #15,d0
-3:  btst #6,d6
-    jeq 4f
-    andi.w #7,d0
-4:  lsl.w #4,d0
-    move.l (a4,d0.w),d2
-    jbsr pitched
-    jne 5f
-    btst #8,d6                  | not a note: slides belong to the old shape
-    jne 8f
-    move.w d2,d0
-    andi.w #0x0f00,d0
-    cmpi.w #0x0c00,d0
-    jeq 8f
-    clr.w d2
-    jra 8f
-5:  btst #8,d6
-    jne 8f
-    lea note_degree,a0
-    move.b (a0,d0.w),d1
-    andi.w #127,d1
-    btst #4,d6
-    jeq 7f
-    tst.w d4
-    jne 6f
-    move.w d1,d4
-6:  neg.w d1
-    add.w d4,d1
-    add.w d4,d1
-7:  add.w d5,d1
-    jbsr fit_degree
-    jbsr set_note
-    move.w d2,d0
-    andi.w #0x0f00,d0
-    cmpi.w #0x0c00,d0
-    jeq 8f
-    clr.w d2
-8:  btst #3,d6
-    jne 81f
-    btst #6,d6
-    jeq 82f
-    cmpi.w #8,d3
-    jcs 82f
-81: jbsr soften
-82: move.w d7,d0
-    add.w d3,d0
-    moveq #0,d1
-    move.b voice_for+ROLE_LEAD,d1
-    jbsr draft_put
-    addq.w #1,d3
-    cmpi.w #16,d3
-    jne 2b
-    btst #8,d6
-    jne 9f
-    move.w d7,d0
-    jbsr settle
-    move.w d7,d0
-    addq.w #8,d0
-    jbsr settle
-9:  movem.l (sp)+,d3-d7/a2-a4
-    rts
-
-| d1 = a step of the key, perhaps off the piano: d0 = its note, d1 = the step used.
-fit_degree:
-1:  cmp.b scale_size,d1
-    jle 2f
-    subq.w #7,d1
-    jra 1b
-2:  cmpi.w #8,d1
-    jge 3f
-    addq.w #7,d1
-    jra 2b
-3:  lea scale_notes,a0
-    moveq #0,d0
-    move.b (a0,d1.w),d0
-    rts
-
-| d0 = a strong row. If the tune strikes there between two notes of the chord, step down.
-settle:
-    movem.l d2-d5/a2,-(sp)
-    move.w d0,d4
-    lsl.w #4,d0
-    lea patterns+DRAFT*PATTERN_BYTES,a2
-    adda.w d0,a2
-    moveq #0,d3
-    move.b voice_for+ROLE_LEAD,d3
-    move.w d3,d0
-    lsl.w #2,d0
-    move.l (a2,d0.w),d2
-    jbsr pitched
-    jeq 9f
-    lea note_degree,a0
-    moveq #0,d5
-    move.b (a0,d0.w),d5
-    andi.w #127,d5
-    move.l d2,-(sp)
-    moveq #0,d1                 | the chord that sounds here
-    move.b voice_for+ROLE_CHORD,d1
-    lsl.w #2,d1
-    adda.w d1,a2
-    move.w d4,d3
-1:  move.l (a2),d2
-    move.w d3,-(sp)
-    jbsr pitched
-    movem.w (sp)+,d3
-    jne 2f
-    lea -16(a2),a2
-    dbra d3,1b
-    addq.l #4,sp
-    jra 9f
-2:  move.l (sp)+,d2
-    lea note_degree,a0
-    move.b (a0,d0.w),d0
-    andi.w #127,d0
-    move.w d5,d1
-    sub.w d0,d1
-    addi.w #28,d1
-    ext.l d1
-    divu #7,d1
-    swap d1
-    btst #0,d1                  | 0 2 4 6 are root, third, fifth, seventh
-    jeq 9f
-    move.w d5,d1
-    subq.w #1,d1
-    jbsr fit_degree
-    jbsr set_note
-    move.w d4,d0
-    moveq #0,d1
-    move.b voice_for+ROLE_LEAD,d1
-    jbsr draft_put
-9:  movem.l (sp)+,d2-d5/a2
-    rts
-
 | ---- Thinning, fills, the walk, the wind ----
 | Which rows stay, for each half, and whether the bass is thinned too.
 thin_ways: .byte 3,1,1, 3,3,0, 1,3,1, 1,1,1
@@ -1517,6 +1676,7 @@ fill_ways:
 walk_ways: .byte 56,2,4, 56,2,4, 60,2,2, 48,4,4
     .balign 2
 tool_walk:
+    move.b #R_NO_WALK,tool_reason
     cmpi.b #0xff,voice_in_b+ROLE_BASS
     jeq tool_none
     moveq #ROLE_BASS,d2
@@ -1551,6 +1711,7 @@ tool_walk:
     move.b 2(a2),d5
     jbsr walk_fits
     jne 3b
+    clr.b tool_reason
     move.w d7,tool_shape        | what was done is what is said
 4:  muls d6,d5
     sub.w d5,d3
@@ -1624,6 +1785,8 @@ chord_rub:
     adda.w d5,a2
     moveq #0,d1
     move.b voice_for+ROLE_CHORD,d1
+    cmpi.b #0xff,d1
+    jeq 7f
     lsl.w #2,d1
     adda.w d1,a2
     lsr.w #4,d5
@@ -1650,94 +1813,6 @@ chord_rub:
     rts
 rub_minor: .byte 0,1,1,0,1,0,1,0,1,0,0,1
 rub_major: .byte 0,1,0,1,0,1,1,0,1,0,0,1
-    .balign 2
-
-| ---- The tune answers the bass ----
-| What it says comes from the bass line of this draft: the bar before, the half bar before, or
-| one beat before. Where the bass has the word the tune is still.
-tool_reply:
-    moveq #0,d0                 | the sound the tune has
-    jbsr tune_source
-    jeq 9f
-1:  move.l (a0),d2
-    jbsr pitched
-    jne 2f
-    lea 16(a0),a0
-    jra 1b                      | there is a note: tune_source looked
-2:  andi.l #0x00ff0000,d2
-    move.l d2,d6
-    sf borrowed
-    moveq #0,d4                 | row
-    moveq #0,d3                 | pivot of the mirror
-    lea reply_ways(pc),a2
-    move.w tool_shape,d0
-    add.w d0,d0
-    adda.w d0,a2
-3:  move.b (a2),d0              | does the tune speak on this row
-    and.b d4,d0
-    jne 4f
-    cmpi.w #3,tool_shape
-    jeq 4f
-    moveq #0,d2                 | no: stop what was sounding, then rest
-    moveq #15,d0
-    cmpi.w #1,tool_shape
-    jne 31f
-    moveq #7,d0
-31: and.w d4,d0
-    jne 7f
-    move.l #NOTE_OFF<<24,d2
-    moveq #0,d3
-    jra 7f
-4:  moveq #0,d2
-    moveq #0,d0
-    move.b 1(a2),d0             | rows back to the bass it answers
-    move.w d4,d1
-    sub.w d0,d1
-    jmi 7f
-    lsl.w #4,d1
-    lea patterns+DRAFT*PATTERN_BYTES,a0
-    adda.w d1,a0
-    moveq #0,d1
-    move.b voice_for+ROLE_BASS,d1
-    lsl.w #2,d1
-    move.l (a0,d1.w),d2
-    jbsr pitched
-    jne 5f
-    moveq #0,d2
-    jra 7f
-5:  cmpi.w #2,tool_shape
-    jne 6f
-    lea note_degree,a0          | upside down, around its first note
-    move.b (a0,d0.w),d1
-    andi.w #127,d1
-    tst.w d3
-    jne 51f
-    move.w d1,d3
-51: neg.w d1
-    add.w d3,d1
-    add.w d3,d1
-    jbsr fit_degree
-6:  cmpi.w #13,d0               | up into the tune's own octaves
-    jcc 61f
-    addi.w #12,d0
-    jra 6b
-61: move.l d6,d2
-    jbsr set_note
-7:  move.w d4,d0
-    moveq #0,d1
-    move.b voice_for+ROLE_LEAD,d1
-    jbsr draft_put
-    addq.w #1,d4
-    cmpi.w #ROWS,d4
-    jne 3b
-    moveq #0,d4
-8:  move.w d4,d0
-    jbsr settle
-    addq.w #8,d4
-    cmpi.w #ROWS,d4
-    jne 8b
-9:  rts
-reply_ways: .byte 16,16, 8,8, 16,16, 0,4
     .balign 2
 
 | The wind takes the tune's place: for the last bar, or its second half.
@@ -1789,13 +1864,19 @@ tool_half:
     rts
 
 tool_back:
-    moveq #DRAFT,d0
-    moveq #BACKUP,d1
-    jbsr copy_pattern
+    lea patterns+DRAFT*PATTERN_BYTES,a0
+    lea patterns+BACKUP*PATTERN_BYTES,a1
+    move.w #ROWS*4-1,d0
+1:  move.l (a1)+,d1
+    cmp.l (a0),d1
+    jeq 2f
+    move.l d1,(a0)
     addq.w #1,cells_written
+2:  addq.l #4,a0
+    dbra d0,1b
     rts
 
-| Stray notes drop to the nearest step of the key below them.
+| Stray notes drop to the nearest step of the key below them, or rise to the lowest there is.
 tool_mend_key:
     bset #0,keeper_context+K_MENDED
     lea patterns+DRAFT*PATTERN_BYTES,a2
@@ -1883,6 +1964,8 @@ scan_draft:
     | written by hand in A or B, a stray note is a choice; only judge open voices
     btst d3,keeper_context+K_HELD
     jne 3f
+    btst d3,fixed_voices
+    jne 3f
     lea note_degree,a0
     tst.b (a0,d0.w)
     jpl 3f
@@ -1925,8 +2008,8 @@ scan_draft:
     lea note_degree,a0
     move.b (a0,d0.w),d0
     andi.w #127,d0
-    subq.w #1,d0
-    jle 7f
+    jbsr step_aside
+    jeq 7f
     lea scale_notes,a0
     move.b (a0,d0.w),d0
     andi.l #255,d0
@@ -1942,6 +2025,47 @@ scan_draft:
 7:  addq.w #1,d4
     cmpi.w #ROWS,d4
     jne 1b
+    rts
+
+| A tune note rubs against the bass. d0 = its step of the key, d4 = row: d0 = the step beside it that
+| it goes to. Down, unless only the one above is in the chord and leaves the bass alone. Z set when
+| there is none.
+step_aside:
+    movem.l d1-d3/a0,-(sp)
+    move.w d0,d2
+    move.w d4,d0
+    jbsr chord_at
+    move.w d0,d3
+    cmpi.w #ROLE_CHORD,d1
+    jne 8f
+    move.w d2,d1
+    subq.w #1,d1
+    jle 1f
+    jbsr chord_tone
+    jeq 8f
+1:  move.w d2,d1
+    addq.w #1,d1
+    cmp.b scale_size,d1
+    jhi 8f
+    jbsr chord_tone
+    jne 8f
+    lea scale_notes,a0
+    moveq #48,d0
+    add.b (a0,d1.w),d0
+    sub.w bass_now,d0
+    ext.l d0
+    divu #12,d0
+    swap d0
+    cmpi.w #1,d0
+    jeq 8f
+    cmpi.w #11,d0
+    jeq 8f
+    move.w d1,d0
+    jra 9f
+8:  move.w d2,d0
+    subq.w #1,d0
+9:  movem.l (sp)+,d1-d3/a0      | leaves the flags alone
+    tst.w d0
     rts
 
 | ---- What it says ----
@@ -1966,8 +2090,18 @@ log_heard:
     lea line_buffer,a0
     jra say
 add_key:
-    moveq #0,d0
-    move.b key_tonic,d0
+    move.b key_minor,d4
+    moveq #0,d3
+    move.b key_tonic,d3
+name_key:                       | d3 = home, d4 = minor
+    move.w d3,d0
+    jbsr add_class
+    lea k_major,a0
+    tst.b d4
+    jeq add_text
+    lea k_minor,a0
+    jra add_text
+add_class:                      | d0 = pitch class: its letter, without an octave
     mulu #3,d0
     lea note_names,a0
     adda.w d0,a0
@@ -1975,11 +2109,103 @@ add_key:
     cmpi.b #'#',(a0)
     jne 1f
     move.b (a0),(a2)+
-1:  lea k_major,a0
-    tst.b key_minor
-    jeq add_text
-    lea k_minor,a0
-    jra add_text
+1:  rts
+
+| A chord sound carries notes that nobody sees on the screen. d6 = note, sound = one of the three
+| chord sounds, about to be written. Z clear, and a0 = words, when every note of this pattern fits
+| a key and the chord brings one that fits none of the keys they share.
+chord_strays:
+    movem.l d1-d7/a2,-(sp)
+    move.w sound,d1
+    jbsr role_of
+    cmpi.b #ROLE_CHORD,d1
+    jne 8f
+    jbsr weigh_nothing
+    moveq #0,d0
+    move.b play_pattern,d0
+    jbsr weigh_pattern
+    lea pitch_weight,a2
+    moveq #0,d5                 | the notes that are there, a bit each
+    moveq #0,d0
+1:  tst.w (a2)+
+    jeq 2f
+    bset d0,d5
+2:  addq.w #1,d0
+    cmpi.w #12,d0
+    jne 1b
+    move.w #0x489,d7            | minor: root, third, fifth, seventh; the pad has a ninth on top
+    cmpi.w #9,sound
+    jne 3f
+    move.w #0x895,d7
+3:  move.w d6,d0
+    subq.w #1,d0
+    ext.l d0
+    divu #12,d0
+    swap d0
+    move.w d7,d4
+    jbsr turn_bits
+    move.w d4,d7                | the notes of the chord
+    moveq #0,d3                 | 1: some key holds what is there
+    moveq #0,d2
+4:  move.w #0xab5,d4            | the major set
+    move.w d2,d0
+    jbsr turn_bits
+    not.w d4
+    move.w d4,d0
+    and.w d5,d0
+    jne 5f
+    moveq #1,d3
+    and.w d7,d4
+    jeq 8f                      | and the chord too
+5:  addq.w #1,d2
+    cmpi.w #12,d2
+    jne 4b
+    tst.w d3
+    jeq 8f                      | there is no one key here anyway
+    move.w d7,-(sp)
+    jbsr best_key
+    move.w (sp)+,d7
+    move.w d4,d6                | minor
+    move.w d5,d0
+    move.w #0xab5,d4
+    jbsr turn_bits
+    not.w d4
+    and.w d7,d4
+    moveq #0,d2                 | the first note that is outside
+6:  btst d2,d4
+    jne 7f
+    addq.w #1,d2
+    cmpi.w #12,d2
+    jne 6b
+    jra 8f
+7:  jbsr line_start
+    lea m_chord_has,a0
+    jbsr add_text
+    move.w d2,d0
+    jbsr add_class
+    lea m_chord_in,a0
+    jbsr add_text
+    move.w d6,d4
+    jbsr name_key
+    lea m_chord_end,a0
+    jbsr add_text
+    clr.b (a2)+
+    lea line_buffer,a0
+    moveq #1,d0
+    jra 9f
+8:  moveq #0,d0
+9:  movem.l (sp)+,d1-d7/a2
+    rts
+turn_bits:                      | d4 = twelve bits, moved up by d0, round the octave
+    andi.l #0xfff,d4
+    lsl.l d0,d4
+    move.l d4,d0
+    moveq #12,d1
+    lsr.l d1,d0
+    or.w d0,d4
+    andi.w #0xfff,d4
+    rts
+
 brief_name:                     | d0 = brief
     mulu #20,d0
     lea briefs,a0
@@ -1991,12 +2217,17 @@ brief_name:                     | d0 = brief
 .equ R_HELD, 2
 .equ R_BORROWED, 3
 .equ R_CHORDS, 4
+.equ R_NO_WALK, 5
+.equ R_PAST, 15                 | the bits for these; the two above say that a tune moved an octave
+.equ SETTLED_AT, 12             | and the top four bits of the cells how many notes went to the chord
 log_tool:
     tst.w d0
     jne 1f
     move.b tool_reason,d0
+    jeq 0f
+    cmpi.b #R_CHORDS,d0         | A's chords, or what there was instead of them
     jne 1f
-    tst.b borrowed
+0:  tst.b borrowed
     jeq 1f
     moveq #R_BORROWED,d0
 1:  move.w steps_count,d1
@@ -2012,8 +2243,16 @@ log_tool:
     lsl.w #2,d3
     adda.w d3,a0
     move.b d2,(a0)+
-    move.b d0,(a0)+
-    move.w cells_written,(a0)
+    move.w cells_written,d3
+    jeq 11f
+    or.b octave_moved,d0
+11: move.b d0,(a0)+
+    moveq #0,d2
+    move.b settled,d2
+    lsl.w #8,d2
+    lsl.w #SETTLED_AT-8,d2
+    or.w d2,d3
+    move.w d3,(a0)
     cmpi.b #R_HELD,d0
     jne 2f
     clr.w (a0)
@@ -2024,12 +2263,13 @@ log_tool:
 
 | d0 = number of a step on the card, from 0. a0 = it in words: name, what it did, and why.
 step_line:
-    movem.l d2-d3/a1,-(sp)
+    movem.l d2-d4/a1,-(sp)
     jbsr step_start
     move.l (a1),d3              | tool and way, reason, cells
+    move.w d3,d4
     swap d3
-    moveq #0,d2
-    move.b d3,d2
+    moveq #R_PAST,d2
+    and.b d3,d2
     lsl.w #2,d2
     lea step_reasons(pc),a1
     move.l (a1,d2.w),d2
@@ -2043,20 +2283,38 @@ step_line:
     jeq 1b
     movea.l d2,a0
     jbsr add_text
-    cmpi.b #R_BORROWED,d3       | passed over: no cells to count
-    jcs 5f
     jra 41f
 4:  subq.l #1,a2
-41: lea n_cells,a0
+41: tst.w d4                    | passed over: no cells to count
+    jeq 5f
+    lea n_lower,a0
+    btst #6,d3
+    jne 42f
+    lea n_higher,a0
+    tst.b d3
+    jpl 43f
+42: jbsr add_text
+43: move.w d4,d0
+    andi.w #0x0fff,d0
+    lea n_cells,a0
+    move.w d3,d1                | it says for itself what it counts
+    lsr.w #8,d1
+    cmpi.w #T_HEAR*4,d1
+    jeq 44f
     jbsr add_text
-    swap d3
-    move.w d3,d0
+44: jbsr add_number
+    moveq #SETTLED_AT,d1
+    lsr.w d1,d4
+    jeq 5f
+    lea n_settled,a0
+    jbsr add_text
+    move.w d4,d0
     jbsr add_number
 5:  clr.b (a2)+
     lea line_buffer,a0
-    movem.l (sp)+,d2-d3/a1
+    movem.l (sp)+,d2-d4/a1
     rts
-step_reasons: .long 0, n_needless, n_held, n_borrowed, tw_held
+step_reasons: .long 0, n_needless, n_held, n_borrowed, tw_held, n_no_walk
 | Begin a line with the number of step d0. a0 = the words for its tool, a1 = its four bytes.
 step_start:
     lea card_steps,a1
@@ -2165,6 +2423,7 @@ row_steps:
     subq.w #1,d1
     jpl 3b
     move.w 2(a1),d0
+    andi.w #0x0fff,d0
     jne add_number
     move.b #'-',(a2)+
 9:  rts
@@ -2198,10 +2457,31 @@ kr_none:
 kr_takes:
     move.b #102,(a2)+
     move.b #32,(a2)+
-    lea k_takes,a0
+    cmpi.b #KEEPER_OFFER,keeper_state
+    jne 1f
+    lea k_take,a0
+    jbsr add_text
+    moveq #0,d0
+    move.b card_take,d0
+    addq.w #1,d0
+    jbsr add_number
+    lea k_shown,a0
+    jbsr add_text
+    jbsr count_takes
+    move.w d1,d0
+    addq.w #1,d0
+    jbsr add_number
+    lea k_shown_of,a0
+    jbsr add_text
+    jbsr count_takes
+    addq.w #1,d0
+    jbsr add_number
+    jra 2f
+1:  lea k_takes,a0
     jbsr add_text
     jbsr count_takes
     jbsr add_number
+2:
     move.b #32,(a2)+
     move.b #103,(a2)+
     rts

@@ -716,6 +716,7 @@ advance_row:
     move.b place_step,d1
     lea place_list,a1
     move.b (a1,d1.w),play_pattern
+    bsr place_of_step
 5:  move.w d0,play_row
     | The A and B switch waits for the next bar line.
     andi.w #15,d0

@@ -14,6 +14,8 @@ pub const SCENE_TRACK: usize = 12;
 pub const SONG_TRACKS: usize = 5;
 pub const SAVE_SLOTS: usize = 4;
 pub const SAVE_TRACK: usize = 116;
+/// What stands in both lists of shelves on a new disk.
+const NEVER_WRITTEN: &[u8] = b"PBN0";
 pub const MEMORY_TRACK: usize = SAVE_TRACK + SAVE_SLOTS * 2 * SONG_TRACKS;
 
 pub struct Report {
@@ -265,6 +267,10 @@ pub fn build() -> Result<Report, String> {
         .enumerate()
     {
         disk.write((factory_track + i * SONG_TRACKS) * adf::TRACK, &song.pack())?;
+    }
+    // so that a list that was never written is not taken for one that was wiped
+    for side in 0..2 {
+        disk.write((MEMORY_TRACK + side) * adf::TRACK, NEVER_WRITTEN)?;
     }
     adf::check(disk.bytes())?;
     fs::write(IMAGE, disk.bytes()).map_err(fail)?;

@@ -67,7 +67,25 @@ draft_form: .space 1
 tool_reason: .space 1
 tastes_of: .space 1           | counts the disks whose memory was read, for undo
 steps_top: .space 1
+ideas_skipped: .space 1         | ideas passed over because they had come before
+tried_again: .space 1
+new_take: .space 1              | 0 when this draft had come before
+open_first: .space 1          | the shelf to open as soon as the desk is there, plus one
 borrowed: .space 1
+wish_chosen: .space 1         | a hand picked the wish, so it is not suggested any more
+fixed_voices: .space 1        | bit n: voice n of A is copied as written
+sides_have: .space 1          | the roles that have notes, before any voice was given out
+mended_out: .space 1
+left_alone: .space 1
+ideas_heard: .space 1
+hear_at: .space 1             | the next idea to try, or minus when none is being tried
+weigh_plain: .space 1
+tune_failed: .space 1
+settled: .space 1             | strong notes of the tune that took a step onto the chord
+settle_up: .space 1
+octave_moved: .space 1
+fit_mode: .space 1
+real_bar: .space 1
 home_last: .space 1           | the shelf this song was last read from or saved to, plus one
 home_shelves: .space 1        | bit n: what shelf n holds is an earlier state of this very song
 key_head: .space 1
@@ -108,6 +126,20 @@ rename_at: .space 2
 notes_written: .space 2
 keeper_wait: .space 2
 cells_written: .space 2
+phrase_shift: .space 2
+bar_low: .space 2
+bar_high: .space 2
+source_bar: .space 2
+pivot: .space 2
+root_best: .space 2
+kinds_wanted: .space 2
+ideas_good: .space 2
+allowance: .space 2
+weighing: .space 36
+bar_steps: .space 16
+roots: .space 4
+ways_at: .space 4
+ways_used: .space TOOLS*4
 take_serial: .space 2
 bass_now: .space 2
 lead_now: .space 2
@@ -203,12 +235,16 @@ pitch_weight: .space 24
 scale_notes: .space 40
 note_degree: .space 40
 keeper_context: .space K_SIZE
+    .balign 4
+draft_at: .space 4             | where the tools write: the draft, or an idea nobody sees
+trial: .space PATTERN_BYTES
 title_text: .space 80*20
 ui_text: .space 80*202
 ui_mark: .space 80*202
 pattern_map: .space 77*640
 
-| What survives the night. Written whole, twice, by turns.
+| What survives the night. Written whole, twice, by turns. Older disks end sooner and have zeros
+| where the fields at the end are.
 memory_block: .space 4
 memory_sum: .space 4
 memory_serial: .space 4
@@ -216,13 +252,19 @@ memory_nights: .space 2
 memory_kept: .space 2
 memory_let_go: .space 2
 memory_old_likes: .space 16      | disks written before the tastes below; not read any more
-memory_copy: .space 4
+memory_copy: .space 4           | which of two copies is the newest; bit 7 when it was emptied
 memory_shelves: .space 20*4
 memory_ids: .space 4*4          | which song each shelf holds
-memory_tastes: .space 80        | a signed byte for each tool and shape: what you let go
+memory_tastes: .space TOOLS*4   | a signed byte for each tool and shape: what you let go
+memory_facts: .space 8*4        | of each shelf: places, tempo, spare word, which save of the disk
+memory_last: .space 1           | the shelf last opened or saved to, plus one
+    .balign 4
 memory_end:
 .equ MEMORY_SIZE, memory_end-memory_block
 memory_side: .space 2
+memory_spare: .space MEMORY_SIZE
+make_from: .space 4
+take_sums: .space 4*SUMS
     .balign 4
 history: .space RECORDS*12
 song_store: .space SONG_TRACKS*5632
@@ -266,7 +308,7 @@ key_minor: .space 1
 card_learned: .space 4          | the tools whose taste sank when this draft was let go
 keeper_cells: .space 2
 steps_count: .space 2
-used_shapes: .space 20          | the way each tool was used, plus one
+used_shapes: .space TOOLS        | the way each tool was used, plus one
 card_steps: .space 4*K_BUDGET   | tool and way, reason, cells
 card_end:
 .equ CARD_BYTES, card_end-draft_card

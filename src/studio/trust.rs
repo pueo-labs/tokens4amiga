@@ -29,7 +29,7 @@ impl Desk {
             draft: self.bytes("patterns", DRAFT * 1024, 1024),
             card: self.bytes("draft_card", 0, self.at("card_end") - self.at("draft_card")),
             learned: [
-                self.bytes("memory_tastes", 0, 80),
+                self.tastes(),
                 self.bytes("memory_let_go", 0, 2),
                 self.bytes("memory_kept", 0, 2),
             ]
@@ -370,7 +370,7 @@ pub(super) fn nothing_lost() -> Step {
     }
     d.panel(3);
     ensure(
-        d.panel_line(4).contains("CALL BACK A TAKE  8"),
+        d.panel_line(4).contains("TAKE 9 SHOWN, 9 OF 9"),
         format!("the panel says {}", d.panel_line(4)),
     )?;
     d.row(4)?;
@@ -600,7 +600,51 @@ const TRUTHS: &[(&str, Truth)] = &[
     ("m_name_empty", |d, _| d.byte("renaming") != 0),
     ("m_name_stays", |d, w| d.byte("renaming") == 0 && same(d, w)),
     ("n_busy", |d, _| d.byte("keeper_state") == WORKING),
-    ("n_hold", |d, _| d.word("panel") == 0),
+    ("n_is_locked", |d, _| d.word("panel") == 0 && lock_said(d)),
+    ("n_is_open", |d, _| d.word("panel") == 0 && !lock_said(d)),
+    ("n_blank", |d, w| {
+        // an end of a note, or an effect alone, is nothing to work with
+        let empty = |side: &str| {
+            let p = d.pattern(usize::from(d.byte(side)));
+            !p.0.iter().flatten().any(struck)
+        };
+        // the band goes under A, any other wish may borrow from B; with a draft on offer the
+        // panel already shows the wish of that one again
+        let band = d.byte("keeper_context") == 4 || d.byte("keeper_state") == OFFER;
+        same(d, w) && empty("draft_source") && (band || empty("keeper_next"))
+    }),
+    ("n_no_bass", same),
+    ("n_no_tune", same),
+    ("n_no_lift", same),
+    ("n_no_notes", same),
+    ("n_no_room", same),
+    ("n_band_here", same),
+    ("n_none_good", |d, _| d.byte("keeper_state") != WORKING),
+    ("n_kept_end", |d, w| {
+        d.byte("keeper_state") == 0 && head(d, 16) == w.places + 1
+    }),
+    ("m_older", |d, _| rests(d) && d.byte("unsaved") == 0),
+    ("m_sure_empty", asked),
+    ("m_emptying", |d, _| d.byte("drive_running") != 0),
+    ("m_bringing", |d, _| d.byte("drive_running") != 0),
+    ("m_emptied", |d, w| {
+        same(d, w) && d.bytes("memory_copy", 0, 4).iter().any(|b| b & 0x80 != 0)
+    }),
+    ("m_back_again", same),
+    ("m_is_emptied", |d, _| {
+        d.word("panel") == 3 && d.bytes("memory_copy", 0, 4).iter().any(|b| b & 0x80 != 0)
+    }),
+    ("m_which_shelf", |d, w| same(d, w) && d.word("panel") == 3),
+    ("m_del_empties", |d, _| {
+        // "2: NAME, 12 PLACES, 100 BPM, SAVE 3. DEL EMPTIES IT."
+        let shelf = usize::from(d.message().as_bytes()[0] - b'1');
+        d.word("panel") == 3 && d.bytes("memory_shelves", shelf * 20, 1)[0] != 0
+    }),
+    ("m_slow_start", |d, _| d.word("panel") == 6),
+    ("m_chord_has", stepped),
+    ("m_tempo_end", |d, _| {
+        d.message().contains(&format!(" {}.", head(d, 12)))
+    }),
     ("n_now_a", |d, _| {
         !rests(d) && d.byte("play_pattern") != DRAFT as u8
     }),
@@ -620,8 +664,9 @@ const TRUTHS: &[(&str, Truth)] = &[
     ("n_no_tastes", |d, _| d.word("memory_let_go") == 0),
     ("n_unknown", same),
     ("n_heard", |d, _| d.byte("keeper_state") == WORKING),
-    ("n_ready", |d, _| d.offer()),
-    ("n_empty", |d, _| d.byte("keeper_state") == 0),
+    ("n_ready", |d, _| d.offer() && d.byte("new_take") != 0),
+    ("n_no_more", |d, _| d.offer() && d.byte("new_take") == 0),
+    ("n_empty", |d, _| d.byte("keeper_state") != WORKING),
     ("n_stopped", |d, _| d.byte("keeper_state") == 0),
     ("n_stopped_offer", |d, _| d.offer()),
     ("n_dropped", |d, _| d.byte("keeper_state") == 0),
@@ -643,6 +688,11 @@ const TRUTHS: &[(&str, Truth)] = &[
     ("n_context", |d, _| d.byte("playing") == 3 && d.offer()),
 ];
 
+/// "VOICE 2 IS LOCKED": is it?
+fn lock_said(d: &Desk) -> bool {
+    let voice = d.message().as_bytes()[6] - b'1';
+    d.bytes("keeper_context", 2, 1)[0] >> voice & 1 != 0
+}
 /// "VOICE 2 IS SILENT": is it?
 fn mute_said(d: &Desk, silent: bool) -> bool {
     let voice = usize::from(d.message().as_bytes()[6] - b'1');
@@ -685,6 +735,12 @@ const PARTS: &[&str] = &[
     "n_held",
     "n_borrowed",
     "n_brief",
+    "n_lower",
+    "n_higher",
+    "n_settled",
+    "n_no_walk",
+    "m_chord_in",
+    "m_chord_end",
 ];
 
 struct Words(Vec<(String, String)>);
@@ -1076,17 +1132,18 @@ pub(super) fn wishes(name: &'static str, song: u16, alike: bool) -> Step {
     };
     let sum = |w: usize, v: usize| -> usize { takes[w].iter().map(|p| count(p, v, 0..ROWS)).sum() };
     let answers = takes[0].iter().all(|p| {
-        // every note of the tune is a note of the bass line
-        let bass: Vec<u8> = (0..ROWS)
-            .filter(|&r| struck(&p.0[r][1]))
-            .map(|r| (p.0[r][1].note - 1) % 12)
-            .collect();
-        let tune: Vec<u8> = (0..ROWS)
+        // the notes of the bass line, or other notes in its rhythm or wherever it is silent
+        let bass: Vec<usize> = (0..ROWS).filter(|&r| struck(&p.0[r][1])).collect();
+        let tune: Vec<usize> = (0..ROWS)
             .filter(|&r| struck(&p.0[r][3]) && p.0[r][3].instrument != 15)
-            .map(|r| (p.0[r][3].note - 1) % 12)
             .collect();
-        let from = tune.iter().filter(|n| bass.contains(n)).count();
-        !tune.is_empty() && from * 10 >= tune.len() * 6
+        let class = |r: usize, v: usize| (p.0[r][v].note - 1) % 12;
+        let share = |made: &dyn Fn(usize) -> bool| {
+            10 * tune.iter().filter(|&&r| made(r)).count() / tune.len().max(1)
+        };
+        let notes = share(&|r| bass.iter().any(|&b| class(b, 1) == class(r, 3)));
+        let rhythm = share(&|r| bass.contains(&r));
+        !tune.is_empty() && (notes >= 6 || rhythm >= 9 || rhythm == 0)
     });
     ensure(
         answers,

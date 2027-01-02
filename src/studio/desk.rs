@@ -121,7 +121,7 @@ impl Desk {
     pub(super) fn brief(&mut self, brief: u8) -> Step {
         self.panel(3);
         self.row(5)?;
-        for _ in 0..4 {
+        for _ in 0..5 {
             if self.byte("keeper_context") == brief {
                 return Ok(());
             }
@@ -299,7 +299,7 @@ pub(super) fn old_disk() -> Step {
     let mut d = Desk::start_on("old-disk", &path)?;
     ensure(d.word("memory_nights") == 8, "the nights were not read")?;
     ensure(
-        d.bytes("memory_tastes", 0, 80).iter().all(|&b| b == 0),
+        d.tastes().iter().all(|&b| b == 0),
         "old likings still count",
     )?;
     d.open(5)?;
@@ -962,6 +962,12 @@ pub(super) fn mouse() -> Step {
     )?;
     d.picture("help-2")?;
     d.m.tap(key::HELP);
+    ensure(
+        (1..14).any(|n| d.panel_line(n).contains("PATTERNB EXPORT")),
+        "the third page does not say how a song leaves the disk",
+    )?;
+    d.picture("help-3")?;
+    d.m.tap(key::HELP);
     ensure(d.word("panel") == 2, "the list does not close")?;
     d.say("the key list opens with a click, and the piano plays beside it");
     Ok(())
@@ -1059,7 +1065,7 @@ pub(super) fn cells_apart(a: &Pattern, b: &Pattern, voices: std::ops::Range<usiz
 /// one press forgets it all.
 pub(super) fn taste() -> Step {
     let mut d = Desk::start("taste")?;
-    let tastes = |d: &Desk| d.bytes("memory_tastes", 0, 80);
+    let tastes = Desk::tastes;
     d.ask()?;
     let first = d.pattern(DRAFT);
     for _ in 0..19 {
@@ -1079,7 +1085,7 @@ pub(super) fn taste() -> Step {
     let full = measure(&first, key);
     let mut used = Vec::new();
     for round in 0..12 {
-        let ways = d.bytes("used_shapes", 0, 20);
+        let ways = d.bytes("used_shapes", 0, TOOLS);
         d.row(13)?;
         d.m.tap(key::RETURN);
         ensure(d.byte("keeper_state") == 0, "letting go kept the draft")?;
@@ -1100,7 +1106,7 @@ pub(super) fn taste() -> Step {
         )?;
     }
     // the tune idea just let go does not come straight back
-    let tune = |w: &[u8]| (w[5], w[6], w[15], w[16]);
+    let tune = |w: &[u8]| [5, 6, 15, 16, 20, 21].map(|t| w[t]);
     ensure(
         used.windows(2).all(|w| tune(&w[0]) != tune(&w[1])),
         "an idea came back right after it was let go",
@@ -1132,7 +1138,7 @@ pub(super) fn taste() -> Step {
     let at =
         (build::MEMORY_TRACK + side) * adf::TRACK + d.at("memory_tastes") - d.at("memory_block");
     ensure(
-        file[at..at + 80].iter().all(|&b| b == 0),
+        file[at..at + TOOLS * 4].iter().all(|&b| b == 0),
         "the disk still remembers",
     )?;
     d.say("FORGET clears every trace, here and on the disk, and a save names the unkept draft");

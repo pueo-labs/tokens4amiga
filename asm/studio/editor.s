@@ -123,7 +123,7 @@ say_now:
     move.w #147,d1
 say_line:
     moveq #3,d0
-    moveq #79,d3
+    moveq #80,d3
     jra print_pad
 
 say_still:                      | these promise that keys write, so the cursor must be in the pattern
@@ -318,10 +318,14 @@ voice_role_in:                  | d0 = pattern
     lsl.w #2,d0
     adda.w d0,a0
     moveq #ROWS-1,d2
-1:  moveq #0,d1
+1:  moveq #0,d1                 | only a note that is struck counts, not a silence
+    move.b (a0),d1
+    jeq 3f
+    cmpi.b #NOTE_OFF,d1
+    jeq 3f
     move.b 1(a0),d1
     jne 2f
-    lea 16(a0),a0
+3:  lea 16(a0),a0
     dbra d2,1b
     moveq #0,d0
     rts
@@ -395,7 +399,13 @@ desk_key:
     jcc 9b
     cmpi.w #0x44,d7
     jeq 0f
-    sf sure_of                  | any other key withdraws a half-given yes
+    cmpi.w #0x46,d7
+    jne 2f
+    tst.b sure_of               | DEL is the yes to emptying a shelf, and to nothing else
+    jmi 0f
+    cmpi.b #65,sure_of
+    jcc 0f
+2:  sf sure_of                  | any other key withdraws a half-given yes
 0:
     tst.b renaming
     jne rename_key
@@ -866,6 +876,8 @@ key_disk:
 open_panel:
     cmp.w panel,d0
     jne 1f
+    tst.w d0                    | F3 always leads to the question, so that RETURN asks it
+    jeq 1f
     tst.b panel_focus
     jne close_panel             | the same key again goes back to the pattern
 1:  move.w d0,panel
@@ -876,11 +888,16 @@ open_panel:
     cmpi.w #PANEL_SOUNDS,panel
     jne 2f
     move.w sound,panel_row
-2:  cmpi.w #PANEL_DISK,panel
+2:  tst.w panel
+    jeq suggest_then_show
+    cmpi.w #PANEL_DISK,panel
     jne show_panel
     tst.b unsaved               | with work to save, the cursor waits on the shelf for it
     jeq show_panel
     jbsr pick_shelf
+    jra show_panel
+suggest_then_show:
+    jbsr suggest_wish
 show_panel:
     jbsr draw_cursor
     jbsr draw_hint
@@ -896,16 +913,17 @@ key_help:
     jeq 1f
     move.w panel,panel_before
     move.w #PANEL_HELP,panel
-    sf help_page
+    clr.b help_page
     sf panel_focus
     lea m_help,a0
     jbsr say
     jra show_panel
-1:  not.b help_page
+1:  addq.b #1,help_page
+    cmpi.b #HELP_PAGES,help_page
     jne show_panel
 close_help:
     move.w panel_before,panel
-    sf help_page
+    clr.b help_page
     jra show_panel
 
 | panel_row = where this song would be saved: its own shelf, else the first empty one.
@@ -914,15 +932,25 @@ pick_shelf:
     add.b home_last,d0
     tst.b home_last
     jne 3f
-    lea memory_shelves,a0
+    move.w d5,-(sp)
+    lea memory_shelves,a0       | one that never held a song, then one that was emptied
     moveq #10,d0
 1:  tst.b (a0)
-    jeq 3f
+    jeq 2f
     lea 20(a0),a0
     addq.w #1,d0
     cmpi.w #14,d0
     jne 1b
+    moveq #0,d5
+11: moveq #10,d0
+    add.w d5,d0
+    jbsr shelf_used
+    jeq 2f
+    addq.w #1,d5
+    cmpi.w #4,d5
+    jne 11b
     moveq #10,d0
+2:  move.w (sp)+,d5
 3:  move.w d0,panel_row
     rts
 
@@ -938,11 +966,9 @@ key_save:
     jbsr pick_shelf
     jbsr show_panel
     lea m_pick_shelf,a0
-    move.w panel_row,d0
-    subi.w #10,d0
-    mulu #20,d0
-    lea memory_shelves,a1
-    tst.b (a1,d0.w)
+    move.w panel_row,d5
+    subi.w #10,d5
+    jbsr shelf_used
     jeq say
     lea m_pick_full,a0
     jra say
@@ -1085,7 +1111,12 @@ type_note:                      | d0 = note: sound it, and write it if the desk 
     jeq say
 1:  jbsr may_type
     jne no_write
-    jbsr cursor_cell
+    tst.b playing
+    jne 11f                     | no time for advice
+    jbsr chord_strays
+    jeq 11f
+    jbsr say
+11: jbsr cursor_cell
     jbsr hold_cell
     move.w (a0),d5              | note and sound
     move.b d6,(a0)
@@ -1097,8 +1128,10 @@ type_note:                      | d0 = note: sound it, and write it if the desk 
     jbsr after_cell
     lea m_over,a0
     tst.b d5
-    jne say
-    rts
+    jeq 2f
+    tst.b said                  | what is wrong with a chord is worth more
+    jeq say
+2:  rts
 not_a_note:                     | d0 = 0 past the top of the scale, minus for other keys
     lea m_too_high,a0
     jeq say
@@ -1382,6 +1415,8 @@ desk_mouse:
     jmi 9f
     move.w mouse_x,d5
     lsr.w #3,d5                 | text column
+    cmpi.w #12,d6
+    jcs mouse_status
     cmpi.w #HINT_Y-2,d6         | from the edge of its own ground down
     jcc mouse_hint
     cmpi.w #52,d5
@@ -1492,19 +1527,74 @@ black_notes: .byte 1,3,6,8,10
 | The line of keys at the bottom can be pressed too.
 mouse_hint:
     sf sure_of
-    tst.b panel_focus
-    jne close_panel
     lea hint_ends(pc),a0
+    tst.b panel_focus
+    jeq 1f
+    lea panel_ends(pc),a0
+1:
     moveq #0,d0
 1:  cmp.b (a0,d0.w),d5
     jcs 2f
     addq.w #1,d0
     jra 1b
-2:  lea hint_keys(pc),a0
-    move.b (a0,d0.w),d0         | the rest of d0 is 0
-    jra desk_key
+2:  move.b hint_keys-hint_ends(a0,d0.w),d0 | the rest of d0 is 0
+    jne desk_key
+    lea m_panel_key,a0
+    jra say
 hint_ends: .byte 9,17,25,36,47,56,65,75,80
 hint_keys: .byte 0x50,0x58,0x51,0x52,0x53,0x54,0x55,0x59,0x5f
+| While a panel is open the line is another one, and the same distance leads to its keys.
+panel_ends: .byte 27,43,58,80,0,0,0,0,0
+    .byte 0,0x44,0x45,0x40
+    .even
+
+| The line at the top: place, tempo and octave change where they stand, less on their left half
+| and more on their right.
+mouse_status:
+    sf sure_of
+    tst.b renaming
+    jne 9b
+    moveq #-1,d6
+    cmpi.w #22,d5
+    jcs 9b
+    cmpi.w #41,d5
+    jcc 2f
+    cmpi.w #31,d5               | PLACE 01/04  PAT 01
+    jcs 1f
+    moveq #1,d6
+1:  jra place_step_by
+2:  moveq #51,d0                | where the tempo begins; it has two digits or three
+    cmp.w d0,d5
+    jcs 9b
+    moveq #55,d1
+    cmpi.w #100,song_tempo
+    jcs 3f
+    addq.w #1,d1
+3:  cmp.w d1,d5                 | 125 and then BPM
+    jcs 4f
+    addq.w #3,d1
+    cmp.w d1,d5
+    jcc 5f
+    moveq #1,d6
+4:  jbsr change_tempo
+    tst.b said                  | it went no further
+    jne 41f
+    jbsr line_start
+    lea s_tempo,a0
+    jbsr add_text
+    move.b #32,(a2)+
+    move.w song_header+H_TEMPO,d0
+    jbsr add_number
+    lea m_tempo_end,a0
+    jbsr say_built
+41: jra draw_panel
+5:  addq.w #8,d1                | OCT 1
+    cmp.w d1,d5
+    jcc 9b
+    tst.w octave
+    jeq key_octave_up
+    jra key_octave_down
+9:  rts
     .balign 2
 
 mouse_panel:

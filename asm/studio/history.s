@@ -320,7 +320,11 @@ redo_any:
     jbsr draft_follows
     movem.l (sp)+,d4/a0
     cmpi.b #STEP_KEEP,d4
-    jeq say
+    jne take_words
+    cmpa.l #n_kept,a0
+    jne say
+    jbsr kept_words
+    jra say
 | What to say when a take has come or gone.
 take_words:
     cmpi.b #KEEPER_OFFER,keeper_state

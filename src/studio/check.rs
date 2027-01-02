@@ -1,7 +1,7 @@
 //! Plays the finished disk in a full emulator, by key and mouse only, and judges the result
 //! from outside: memory, pictures and the disk file itself. Each stage is its own process,
 //! because the emulator core keeps its state in globals.
-use super::{adf, build, desk, modplay, songs, trust};
+use super::{adf, build, desk, fresh, modplay, promises, songs, trust};
 use crate::retro::{BENCH_512K, LoadError, Machine, PUAE, STOCK_A500, key};
 use songs::{Cell, OFF, Pattern, ROWS, cells};
 use std::path::{Path, PathBuf};
@@ -14,6 +14,8 @@ pub(super) const DRAFT: usize = 27;
 const PATTERN: usize = 1024;
 const TITLE_LIMIT: u64 = 2200;
 const BUDGET: u8 = 20;
+/// Tools in the keeper's catalog, each with four ways.
+pub(super) const TOOLS: usize = 24;
 
 /// Stages that may run at the same time, in threes. "morning" and "fallback" use disks that
 /// earlier stages leave behind, so they come later.
@@ -31,7 +33,9 @@ const ROUNDS: &[&[&str]] = &[
     &["hands-1", "hands-2", "hands-3"],
     &["sounds", "quick", "lists"],
     &["lists-again", "lists-lost", "again"],
-    &["export"],
+    &["beginner", "care", "pointing"],
+    &["other-ways", "export"],
+    &["sentences-1", "sentences-2", "sentences-3"],
 ];
 
 pub(super) enum Fault {
@@ -142,7 +146,14 @@ pub fn stage(name: &str) -> ExitCode {
         "lists" => trust::lists(),
         "lists-again" => trust::lists_again(),
         "lists-lost" => trust::lists_lost(),
+        "beginner" => fresh::beginner(),
+        "care" => fresh::care(),
+        "pointing" => fresh::pointing(),
+        "other-ways" => fresh::other_ways(),
         "export" => modplay::side_by_side(),
+        "sentences-1" => promises::sentences("sentences-1", hands(5), 700),
+        "sentences-2" => promises::sentences("sentences-2", hands(1987), 700),
+        "sentences-3" => promises::sentences("sentences-3", hands(500), 700),
         _ => Err(Fault::Fail("no such stage".into())),
     };
     match result {
@@ -237,6 +248,10 @@ impl Desk {
     }
     pub fn pattern(&self, number: usize) -> Pattern {
         cells(&self.bytes("patterns", number * PATTERN, PATTERN))
+    }
+    /// What letting go has taught, a byte for each way of each tool.
+    pub fn tastes(&self) -> Vec<u8> {
+        self.bytes("memory_tastes", 0, TOOLS * 4)
     }
     pub fn song(&self) -> Vec<u8> {
         self.bytes("song_file", 0, songs::FILE_BYTES)
@@ -670,7 +685,7 @@ fn morning() -> Step {
     ensure(d.word("memory_nights") == 2, "the nights are not counted")?;
     ensure(d.word("memory_kept") == 1, "the kept bridge was forgotten")?;
     ensure(
-        d.bytes("memory_tastes", 0, 80).iter().all(|&b| b == 0),
+        d.tastes().iter().all(|&b| b == 0),
         "the keeper learned something though nothing was let go",
     )?;
     d.open(5)?;
@@ -737,7 +752,7 @@ fn keeper() -> Step {
                         drafts.len() - 1,
                         d.byte("draft_source"),
                         d.byte("keeper_next"),
-                        d.bytes("used_shapes", 0, 17)
+                        d.bytes("used_shapes", 0, TOOLS)
                     );
                 }
             }
@@ -869,7 +884,8 @@ fn fallback() -> Step {
     let first = std::fs::read(Path::new(DIR).join("shelves.song"))
         .map_err(|e| Fault::Fail(e.to_string()))?;
     ensure(d.song() == first, "the older copy did not come back")?;
-    d.say("with the newest copy damaged, the save before it opens");
+    d.says("THE LAST SAVE ON THIS SHELF IS DAMAGED. THIS IS THE ONE BEFORE IT.")?;
+    d.say("with the newest copy damaged, the save before it opens, and is called that");
     Ok(())
 }
 

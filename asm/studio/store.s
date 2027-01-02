@@ -2,6 +2,7 @@
 | back, and only then counts, so losing power in the middle never loses a song.
 .equ SONG_BYTES, SONG_TRACKS*5632
 .equ MEMORY_MAGIC, 0x50424d31   | PBM1
+.equ MEMORY_NONE, 0x50424e30    | PBN0, as it leaves the builder
 
 | d0 = first track. Reads a song into song_store and checks it. d0 = 0 when good.
 fetch_song:
@@ -268,19 +269,20 @@ shelf_track:
 
 open_shelf:
     move.w d5,d0
-    mulu #20,d0
-    lea memory_shelves,a0
-    tst.b (a0,d0.w)
+    jbsr shelf_used
     jne 1f
     lea m_nothing,a0
-    jra say
+    lea memory_copy,a1
+    tst.b (a1,d5.w)
+    jpl say
+    jra shelf_back
 1:  lea m_reading,a0
     jbsr busy
     jbsr same_disk
     jne 9f
     lea memory_copy,a0
-    moveq #0,d1
-    move.b (a0,d5.w),d1
+    moveq #1,d1
+    and.b (a0,d5.w),d1
     jbsr shelf_track
     jbsr fetch_song
     tst.w d0
@@ -288,8 +290,20 @@ open_shelf:
     lea memory_copy,a0          | the newest is hurt: the one before it may not be
     moveq #1,d1
     sub.b (a0,d5.w),d1
+    andi.w #1,d1
+    move.w d1,d6
     jbsr shelf_track
     jbsr fetch_song
+    tst.w d0
+    jne 2f
+    lea memory_copy,a0          | the next save goes over the damaged one, never over the good one
+    move.b d6,(a0,d5.w)
+    move.w d5,-(sp)
+    jbsr opened
+    move.w (sp)+,d5
+    jbsr at_home
+    lea m_older,a0
+    jra say
 2:  move.w d5,-(sp)
     move.w d0,-(sp)
     jbsr opened
@@ -300,6 +314,7 @@ open_shelf:
 at_home:
     move.b d5,home_last
     addq.b #1,home_last
+    move.b home_last,memory_last | the title offers this one first
     bset d5,home_shelves
     st panel_dirty
 9:  rts
@@ -339,32 +354,19 @@ save_shelf:
     addq.w #1,d3
     lea 5632(a2),a2
     dbra d2,2b
-    | now, and only now, point the shelf at it. If that cannot be written, the shelf in
-    | memory goes back to what the disk still says.
+    | Now, and only now, point the shelf at it. If that cannot be written, what we know of the
+    | shelves goes back to what the disk still says.
+    jbsr spare_memory
     lea memory_copy,a0
-    move.b (a0,d5.w),d6
     move.b d4,(a0,d5.w)
-    lea memory_ids,a2
-    move.w d5,d0
-    lsl.w #2,d0
-    adda.w d0,a2
-    move.l (a2),-(sp)
-    move.l song_header+H_ID,(a2)
-    move.w d5,d0
-    mulu #20,d0
-    lea memory_shelves,a3
-    adda.w d0,a3
-    lea 20(a3),a1
-    moveq #4,d0
-3:  move.l -(a1),-(sp)
-    dbra d0,3b
-    movem.l song_header+H_TITLE,d0-d4
-    movem.l d0-d4,(a3)
+    lea song_header,a3
+    jbsr name_shelf
+    move.b d5,memory_last
+    addq.b #1,memory_last
     jbsr write_memory
     tst.w d0
     jne 4f
-    lea 24(sp),sp
-    jbsr drive_off
+    bsr drive_off
     jbsr at_home
     sf unsaved
     lea m_saved,a0
@@ -372,12 +374,7 @@ save_shelf:
     jne say
     lea m_saved_draft,a0
     jra say
-4:  movem.l (sp)+,d1-d4/a1
-    movem.l d1-d4/a1,(a3)
-    move.l (sp)+,(a2)
-    lea memory_copy,a0
-    move.b d6,(a0,d5.w)
-    st panel_dirty
+4:  jbsr spare_back
 save_failed:
     move.w d0,-(sp)
     jbsr disk_there
@@ -391,6 +388,138 @@ save_failed:
     jeq say
     lea m_write_bad,a0
     jra say
+
+spare_memory:                   | a copy of all that is known about this disk
+    lea memory_block,a0
+    lea memory_spare,a1
+    jra 1f
+spare_back:
+    st panel_dirty
+    lea memory_spare,a0
+    lea memory_block,a1
+1:  move.w d0,-(sp)
+    move.w #MEMORY_SIZE/2-1,d0
+2:  move.w (a0)+,(a1)+
+    dbra d0,2b
+    move.w (sp)+,d0
+    rts
+
+| a3 = the header of a song, d5 = shelf: its name, its number and what tells it from another one
+| of the same name go on the list. Keeps d5 and a3.
+name_shelf:
+    movem.l d0-d1/a0-a1,-(sp)
+    move.w d5,d0
+    lsl.w #2,d0
+    lea memory_ids,a0
+    move.l H_ID(a3),(a0,d0.w)
+    add.w d0,d0
+    lea memory_facts,a0
+    adda.w d0,a0
+    move.b H_LENGTH+1(a3),(a0)+
+    move.b H_TEMPO+1(a3),(a0)+
+    clr.w (a0)+
+    move.l H_STAMP(a3),(a0)
+    move.w d5,d0
+    mulu #20,d0
+    lea memory_shelves,a0
+    adda.w d0,a0
+    lea H_TITLE(a3),a1
+    moveq #4,d1
+1:  move.l (a1)+,(a0)+
+    dbra d1,1b
+    movem.l (sp)+,d0-d1/a0-a1
+    rts
+
+| d5 = shelf. Z clear when a song is on it: it has a name, and was not emptied.
+shelf_used:
+    movem.l d0/a0,-(sp)
+    lea memory_copy,a0
+    tst.b (a0,d5.w)
+    jmi 1f
+    move.w d5,d0
+    mulu #20,d0
+    lea memory_shelves,a0
+    tst.b (a0,d0.w)
+    movem.l (sp)+,d0/a0
+    rts
+1:  cmp.w d0,d0
+    movem.l (sp)+,d0/a0
+    rts
+
+| ---- Emptying a shelf ----
+| Only the list changes. The song stays on the disk as it is, so RETURN brings it back for as long
+| as nothing else is saved there.
+.equ EMPTIED, 7                 | the bit in memory_copy
+empty_shelf:                    | d5 = shelf
+    lea m_nothing,a0
+    jbsr shelf_used
+    jeq say
+    moveq #65,d0                | asked once: the same key again is the yes
+    add.b d5,d0
+    cmp.b sure_of,d0
+    jeq 1f
+    move.b d0,sure_of
+    lea m_sure_empty,a0
+    jra say
+1:  sf sure_of
+    lea m_emptying,a0
+    jbsr change_list
+    jne 9f
+    lea memory_copy,a0
+    bset #EMPTIED,(a0,d5.w)
+    jbsr list_written
+    jne 9f
+    bclr d5,home_shelves
+    move.b home_last,d0         | the song on the desk has lost its shelf
+    subq.b #1,d0
+    cmp.b d5,d0
+    jne 2f
+    clr.b home_last
+    st unsaved
+2:  lea m_emptied,a0
+    jra say
+9:  rts
+shelf_back:                     | RETURN on a shelf that was emptied
+    lea m_bringing,a0
+    jbsr change_list
+    jne 9b
+    lea memory_copy,a0
+    bclr #EMPTIED,(a0,d5.w)
+    jbsr list_written
+    jne 9b
+    lea m_back_again,a0
+    jra say
+| a0 = words while the disk turns. Z set when it is our disk and the list may change.
+change_list:
+    move.w d5,-(sp)
+    jbsr busy
+    jbsr same_disk
+    movem.w (sp)+,d5
+    jne 1f
+    move.w d5,-(sp)
+    jbsr our_disk
+    movem.w (sp)+,d5
+    jeq 2f
+    jbsr disk_gone
+    moveq #1,d0
+    rts
+2:  jbsr spare_memory
+    moveq #0,d0
+1:  rts
+list_written:
+    move.w d5,-(sp)
+    jbsr write_memory
+    move.w (sp)+,d5
+    st panel_dirty
+    tst.w d0
+    jeq 2f
+    jbsr spare_back
+    jbsr save_failed
+    moveq #1,d0
+    rts
+2:  bsr drive_off
+    moveq #0,d0
+    rts
 
 | What we know of the shelves belongs to the disk it was read from. If another went in,
 | read that one's memory and ask again. Z set when nothing changed; otherwise it has spoken.
@@ -406,11 +535,13 @@ same_disk:
     jne 8f
     move.b memory_side,-(sp)
     lea memory_end,a0
-    moveq #MEMORY_SIZE/2-1,d0
+    move.w #MEMORY_SIZE/2-1,d0
 1:  move.w -(a0),-(sp)
     dbra d0,1b
     jbsr read_memory
     sf disk_changed
+    bsr disk_there              | pulled out while it was read: what we knew still stands
+    jeq 4f
     move.l memory_serial,d0     | the same one back, perhaps with its tab closed?
     cmp.l memory_serial-memory_block(sp),d0
     jne 3f
@@ -418,13 +549,21 @@ same_disk:
     cmp.l memory_sum-memory_block(sp),d0
     jne 3f
     lea memory_block,a0         | then what was learned since stays
-    moveq #MEMORY_SIZE/2-1,d0
+    move.w #MEMORY_SIZE/2-1,d0
 2:  move.w (sp)+,(a0)+
     dbra d0,2b
     move.b (sp)+,memory_side
     clr.b shelves_hurt
     moveq #0,d0
     rts
+4:  lea memory_block,a0
+    move.w #MEMORY_SIZE/2-1,d0
+5:  move.w (sp)+,(a0)+
+    dbra d0,5b
+    move.b (sp)+,memory_side
+    clr.b shelves_hurt
+    st disk_changed
+    jra 8f
 3:  lea MEMORY_SIZE+2(sp),sp
     clr.b home_last             | the song on the desk came from no shelf of this disk
     clr.b home_shelves
@@ -435,7 +574,7 @@ same_disk:
     lea m_other_disk,a0
     clr.b shelves_hurt
     jra 7f
-8:  lea m_disk_gone,a0
+8:  jbsr gone_words
 6:  move.l a0,-(sp)
     jbsr drive_off
     movea.l (sp)+,a0
@@ -443,9 +582,17 @@ same_disk:
     moveq #1,d0
 9:  rts
 disk_gone:
-    jbsr drive_off
-    lea m_disk_gone,a0
+    jbsr gone_words
+    move.l a0,-(sp)
+    bsr drive_off
+    movea.l (sp)+,a0
     jra say
+gone_words:                     | a0 = no disk at all, or somebody else's?
+    bsr disk_there
+    lea m_disk_gone,a0
+    jne 1f
+    lea m_no_disk,a0
+1:  rts
 
 | Never write on somebody else's disk. Z set when the first factory song is where it belongs.
 our_disk:
@@ -475,7 +622,7 @@ read_memory:
 1:  clr.w (a0)+
     dbra d0,1b
     move.l #MEMORY_MAGIC,memory_block
-    moveq #0,d5                 | tracks that are hurt, not merely blank
+    moveq #0,d5                 | tracks that are hurt, and in the high byte those that are blank
     moveq #0,d4
 2:  move.w #MEMORY_TRACK,d0
     add.w d4,d0
@@ -487,11 +634,15 @@ read_memory:
     tst.w d0
     jne 4f
     lea verify_buffer,a0
-    move.w #5632/4-1,d1
+    cmpi.l #MEMORY_NONE,(a0)
+    jne 20f
+    subq.w #1,d5                | never written
+    jra 4f
+20: move.w #5632/4-1,d1
 21: tst.l (a0)+
     jne 22f
     dbra d1,21b
-    subq.w #1,d5                | never written
+    addi.w #0x100-1,d5          | a disk from before that mark, or wiped
     jra 4f
 22: lea verify_buffer,a0
     cmpi.l #MEMORY_MAGIC,(a0)
@@ -516,17 +667,24 @@ read_memory:
     cmpi.w #2,d4
     jne 2b
     clr.b shelves_hurt
-    tst.l memory_serial
-    jne 9f
-    tst.w d5
+    tst.l memory_serial         | two blank ones are a new disk. One may hide a later save
+    jne 6f
+    andi.w #0xff,d5
+6:  tst.w d5
+    jeq 9f
+    bsr disk_there              | a disk that came out is not a hurt one
     jne make_list
 9:  rts
 
-| Both copies of the list are gone, but each song carries its name, its number and the count of
-| the save that wrote it. Read the first track of every copy and make the list again.
+| The list or its newest copy is gone, but each song carries its name, its number and the count of
+| the save that wrote it. Read the first track of every copy. With no list at all the newest copy
+| of each shelf makes it again. With the list before the last one, what was saved after it does.
 make_list:
     movem.l d4-d7/a3,-(sp)
+    move.l memory_serial,make_from
+    jne 0f
     move.b #2,shelves_hurt      | nothing found so far
+0:
     moveq #0,d5                 | shelf
 1:  moveq #0,d6                 | copy
     moveq #0,d7                 | count of the best copy so far
@@ -548,22 +706,15 @@ make_list:
     move.l H_SERIAL(a3),d0      | an old file: how often it was saved
 3:  cmp.l d7,d0
     jcs 5f
-    move.l d0,d7
+    move.l make_from,d1
+    jeq 4f
+    cmp.l H_STAMP(a3),d1        | the list we have knows this one already
+    jcc 5f
+4:  move.l d0,d7
     move.b #1,shelves_hurt
     lea memory_copy,a0
     move.b d6,(a0,d5.w)
-    move.w d5,d0
-    lsl.w #2,d0
-    lea memory_ids,a0
-    move.l H_ID(a3),(a0,d0.w)
-    move.w d5,d0
-    mulu #20,d0
-    lea memory_shelves,a0
-    adda.w d0,a0
-    lea H_TITLE(a3),a1
-    moveq #4,d0
-4:  move.l (a1)+,(a0)+
-    dbra d0,4b
+    jbsr name_shelf
     cmp.l memory_serial,d7
     jls 5f
     move.l d7,memory_serial

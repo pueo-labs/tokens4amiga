@@ -9,14 +9,14 @@ _start:
     lea bss_end,a1
 1:  clr.l (a0)+
     cmpa.l a1,a0
-    bcs 1b
+    jcs 1b
     lea CUSTOM,a5
-    bsr take_machine
-    bsr build_tables
-    bsr sprites_init
-    bsr play_init
-    bsr studio_main
-1:  bra 1b
+    jbsr take_machine
+    jbsr build_tables
+    jbsr sprites_init
+    jbsr play_init
+    jbsr studio_main
+1:  jra 1b
 
 take_machine:
     | A 68010 or later may keep its vectors elsewhere. Bring them back to zero.
@@ -27,10 +27,10 @@ take_machine:
 1:  movea.l d0,sp
     lea vectors(pc),a0
 2:  move.w (a0)+,d0
-    beq 3f
+    jeq 3f
     movea.w d0,a1
     move.l (a0)+,(a1)
-    bra 2b
+    jra 2b
 3:  move.w #0xff00,POTGO(a5)    | right mouse button line high
     move.b #0xff,CIAB_PRB
     move.b #0x88,CIAA_ICR       | keyboard byte ready
@@ -67,13 +67,13 @@ stopped:
     move.l 4(sp),fault_note+4
     move.l 8(sp),fault_note+8
 1:  move.w #0x0400,CUSTOM+COLOR
-    bra 1b
+    jra 1b
 
 frame_sync:
     move.w d0,-(sp)
     move.w frame_count,d0
 1:  cmp.w frame_count,d0
-    beq 1b
+    jeq 1b
     move.w (sp)+,d0
     rts
 
@@ -83,13 +83,13 @@ frame_interrupt:
     move.w #0x20,INTREQ(a5)
     move.w #0x20,INTREQ(a5)
     addq.w #1,frame_count
-    bsr read_mouse
+    jbsr read_mouse
     tst.b lanterns_on           | sprites first: their fetches begin at line 25
-    beq 1f
-    bsr move_lanterns
-1:  bsr follow_voices
+    jeq 1f
+    jbsr move_lanterns
+1:  jbsr follow_voices
     move.l frame_hook,d0
-    beq 1f
+    jeq 1f
     movea.l d0,a0
     jsr (a0)
 1:  | how far down the screen did that take?
@@ -97,7 +97,7 @@ frame_interrupt:
     lsr.l #8,d0
     andi.w #0x1ff,d0
     cmp.w worst_line,d0
-    bls 2f
+    jls 2f
     move.w d0,worst_line
 2:  movem.l (sp)+,d0-d7/a0-a6
     rte
@@ -107,7 +107,7 @@ keyboard_interrupt:
     lea CUSTOM,a5
     move.b CIAA_ICR,d0
     btst #3,d0
-    beq 9f
+    jeq 9f
     move.b CIAA_SDR,d0
     bset #6,CIAA_CRA            | hold the data line to say "got it"
     not.b d0
@@ -126,7 +126,7 @@ keyboard_interrupt:
     andi.b #0x80,d0
     move.b d0,(a0,d1.w)
     moveq #2,d0                 | at least 85 us
-    bsr wait_lines
+    jbsr wait_lines
     bclr #6,CIAA_CRA
 9:  move.w #8,INTREQ(a5)
     move.w #8,INTREQ(a5)
@@ -138,7 +138,7 @@ keyboard_interrupt:
 get_key:
     move.b key_tail,d1
     cmp.b key_head,d1
-    beq 9f
+    jeq 9f
     andi.w #31,d1
     lea key_ring,a0
     moveq #0,d0
@@ -154,7 +154,7 @@ get_key:
     not.b d2
     move.b d2,(a0,d1.w)
     tst.b d0
-    bmi get_key
+    jmi get_key
     andi.w #127,d0
     rts
 9:  moveq #-1,d0
@@ -168,10 +168,10 @@ read_mouse:
     sub.b d1,d2
     ext.w d2
     add.w mouse_x,d2
-    bpl 1f
+    jpl 1f
     moveq #0,d2
 1:  cmpi.w #639,d2
-    bls 2f
+    jls 2f
     move.w #639,d2
 2:  move.w d2,mouse_x           | hires steps across
     lsr.w #8,d0
@@ -179,10 +179,10 @@ read_mouse:
     sub.b d1,d0
     ext.w d0
     add.w mouse_y,d0
-    bpl 3f
+    jpl 3f
     moveq #0,d0
 3:  cmpi.w #2*252,d0           | its tip and a little more always shows
-    bls 4f
+    jls 4f
     move.w #2*252,d0
 4:  move.w d0,mouse_y           | half lines down
     lsr.w #1,d0
@@ -191,24 +191,24 @@ read_mouse:
     lsr.w #1,d0
     move.l mouse_x,d2           | it hides from the keys until the mouse moves
     cmp.l mouse_was,d2
-    beq 41f
+    jeq 41f
     move.l d2,mouse_was
     sf pointer_away
 41: tst.b pointer_away
-    beq 42f
+    jeq 42f
     clr.l pointer_sprite
-    bra 43f
+    jra 43f
 42: moveq #11,d2
     lea pointer_sprite,a0
-    bsr sprite_place
+    jbsr sprite_place
 43:
     | buttons: bit 0 left, bit 1 right. mouse_hit keeps presses until someone takes them.
     moveq #0,d0
     btst #6,CIAA_PRA
-    bne 5f
+    jne 5f
     bset #0,d0
 5:  btst #2,POTGOR(a5)
-    bne 6f
+    jne 6f
     bset #1,d0
 6:  move.b mouse_buttons,d1
     move.b d0,mouse_buttons
@@ -224,13 +224,16 @@ take_clicks:
     clr.b mouse_hit
     rts
 
-| A call reaches 32 KiB either way, so what everybody calls sits in the middle.
-.include "asm/studio/disk.s"
-.include "asm/studio/store.s"
-.include "asm/studio/play.s"
+| The kernel is longer than the 32 KiB a bsr or bra reaches, and a forward one that is too long is
+| cut off without a word. So these files use jbsr, jra and jcc, and the assembler picks the length.
+| What everybody calls sits in the middle, where the short ones reach.
 .include "asm/studio/video.s"
 .include "asm/studio/title.s"
+.include "asm/studio/disk.s"
+.include "asm/studio/ideas.s"
+.include "asm/studio/store.s"
 .include "asm/studio/keeper.s"
+.include "asm/studio/play.s"
 .include "asm/studio/text.s"
 .include "asm/studio/view.s"
 .include "asm/studio/editor.s"
