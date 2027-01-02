@@ -276,6 +276,8 @@ take_card:
     adda.l d0,a1
     rts
 .equ SERIAL, card_serial-draft_card
+.equ BRIEF, card_brief-draft_card
+.equ WAYS, used_shapes-draft_card
 
 | The take kept aside by hold_draft goes to its own slot if it has one, else to slot d4, or when
 | d4 is minus to an empty one or that of the oldest.
@@ -521,6 +523,21 @@ keeper_step:
     moveq #80/4-1,d0
 3:  move.l (a1)+,(a2)+
     dbra d0,3b
+    | Another take of the same wish: what the draft before it used goes to the back of the line,
+    | for this draft only. Nothing is learned from asking again.
+    move.b card_before+BRIEF,d0
+    cmp.b card_brief,d0
+    bne 29f
+    lea card_before+WAYS,a1
+    lea K_LIKES(a0),a2
+    moveq #TOOLS-1,d0
+27: moveq #0,d1
+    move.b (a1)+,d1             | way plus one, or 0
+    beq 28f
+    subq.b #8,-1(a2,d1.w)
+28: addq.l #4,a2
+    dbra d0,27b
+29:
     movea.l policy_entry,a1
     movem.l d2-d7/a3-a6,-(sp)
     jsr (a1)

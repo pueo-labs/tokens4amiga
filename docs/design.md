@@ -162,8 +162,9 @@ The collaborator is a small agent with a closed loop:
 ANOTHER TAKE is a request, not a verdict, and teaches nothing. Each take starts one idea further
 along the list for every part, so the takes differ and none has a part missing. LET IT GO is the
 verdict: the ways used in that draft sink by one, never below -4, and the ones let go least often
-are tried first. FORGET WHAT I LET GO clears all of it. Taking a kept bridge out with undo puts
-its draft back on offer.
+are tried first. What the draft before used goes to the back of the line for the next take of the
+same wish, so two takes in a row never rest on the same choices. FORGET WHAT I LET GO clears all
+of it. Taking a kept bridge out with undo puts its draft back on offer.
 
 READ WHAT IT DID lists every step of the draft with its reason, for as long as the draft is there.
 
@@ -192,8 +193,8 @@ never says otherwise. Its rules are the plans and comments in `asm/studio/policy
 
 Context bytes: 0 brief, 1 take, 2 held voices as bits, 3 plan step, 4 last tool, 5 notes outside
 the key, 6 rubs, 7 tools used, 8 what was already mended, 16 to 95 a signed byte for each tool and
-way, from 0 down to -4. At most 20 tools are run for one draft. `patternb verify` swaps in hostile
-policies and checks that the gate around them holds.
+way, from 0 down to -4, and 8 less for the ways of the draft before. At most 20 tools are run for
+one draft. `patternb verify` swaps in hostile policies and checks that the gate around them holds.
 
 ## Files on the disk
 
