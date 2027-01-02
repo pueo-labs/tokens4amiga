@@ -873,31 +873,84 @@ fn power_cut() -> Step {
     keep("power-cut.song", &d.song())?;
     d.m.tap(key::ESCAPE);
     d.m.tap(u32::from(b'q'));
+    // copies fill every pattern, so that each track of the next save is a change
+    d.panel(5);
+    d.row(8)?;
+    for made in d.word_at("song_header", 18) + 1..=26 {
+        d.m.tap(key::RETURN);
+        d.until("a new pattern", 30, |d| {
+            d.word_at("song_header", 18) == made
+        })?;
+        d.m.run(8);
+    }
     let (before, serial) = (read()?, d.long("memory_serial"));
     d.panel(6);
     d.row(12)?;
     d.m.tap(key::RETURN);
     let copy = usize::from(d.bytes("memory_copy", 2, 1)[0]);
     let target = (build::SAVE_TRACK + (4 + 1 - copy) * build::SONG_TRACKS) * adf::TRACK;
+    // Whatever moment the power goes, the disk must lead to one whole song: the old or the new.
+    let block = d.at("memory_end") - d.at("memory_block");
+    let pointer = d.at("memory_copy") - d.at("memory_block") + 2;
+    let whole = |image: &[u8]| -> Step<Vec<u8>> {
+        let newest = (0..2)
+            .map(|side| &image[(build::MEMORY_TRACK + side) * adf::TRACK..][..block])
+            .filter(|m| m.starts_with(b"PBM1") && songs::long_sum(m) == 0)
+            .max_by_key(|m| m[8..12].to_vec())
+            .ok_or_else(|| Fault::Fail("no memory block is whole".into()))?;
+        let at = (build::SAVE_TRACK + (4 + usize::from(newest[pointer])) * build::SONG_TRACKS)
+            * adf::TRACK;
+        let song = image[at..at + songs::FILE_BYTES].to_vec();
+        ensure(
+            songs::long_sum(&song) == 0,
+            "the shelf points at half a song",
+        )?;
+        Ok(song)
+    };
+    let old = whole(&before)?;
+    let (mut last, mut states, mut end) = (before.clone(), 0, None);
     for _ in 0..1500 {
         d.m.run(1);
         let now = read()?;
-        let changed: Vec<usize> = (0..adf::TRACKS)
-            .filter(|t| {
-                now[t * adf::TRACK..][..adf::TRACK] != before[t * adf::TRACK..][..adf::TRACK]
-            })
-            .collect();
-        if !changed.is_empty() {
+        if now != last {
+            states += 1;
+            let changed: Vec<usize> = (0..adf::TRACKS)
+                .filter(|t| {
+                    now[t * adf::TRACK..][..adf::TRACK] != before[t * adf::TRACK..][..adf::TRACK]
+                })
+                .collect();
+            if states == 1 {
+                ensure(
+                    changed == [target / adf::TRACK] && d.long("memory_serial") == serial,
+                    format!("a save began by changing tracks {changed:?}"),
+                )?;
+                keep("cut.adf", &now)?;
+            }
+            let song = whole(&now)
+                .map_err(|_| Fault::Fail(format!("half a save after tracks {changed:?}")))?;
             ensure(
-                changed == [target / adf::TRACK] && d.long("memory_serial") == serial,
-                format!("a save began by changing tracks {changed:?}"),
+                song == old || song == d.song(),
+                format!("a third song after tracks {changed:?}"),
             )?;
-            keep("cut.adf", &now)?;
-            d.say("switched off with one track of a save written");
+            end = Some(song);
+            last = now;
+        }
+        if d.long("memory_serial") == serial + 1 && d.byte("drive_running") == 0 {
+            ensure(
+                end.as_ref() == Some(&d.song()) && old != d.song(),
+                "the finished save is not what the shelf points at",
+            )?;
+            ensure(
+                states >= 6,
+                format!("only {states} states of the disk seen"),
+            )?;
+            d.say(&format!(
+                "switched off at any of {states} moments of a save, the shelf leads to a whole song"
+            ));
             return Ok(());
         }
     }
-    Err(Fault::Fail("the save never reached the disk".into()))
+    Err(Fault::Fail("the save never finished".into()))
 }
 
 fn after_cut() -> Step {
@@ -987,6 +1040,13 @@ fn swap() -> Step {
     ensure(
         d.word("memory_kept") == 1 && d.bytes("memory_shelves", 0, 20) == theirs,
         "the other disk's memory was not read",
+    )?;
+    // their shelf holds their own version of this song, so the next RETURN only asks
+    d.m.tap(key::RETURN);
+    d.m.run(100);
+    ensure(
+        read(&second)? == before && d.message().contains("ANOTHER VERSION OF THIS SONG"),
+        format!("replacing theirs was met with {}", d.message()),
     )?;
     let newest = usize::from(d.bytes("memory_copy", 0, 1)[0]);
     d.save(0)?;
