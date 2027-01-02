@@ -130,6 +130,8 @@ voice_mask: .space 2
 song_tempo: .space 2
 song_place: .space 2
 play_row: .space 2
+tick_latch: .space 2           | timer A, for the tempo
+tick_from: .space 2            | and as it was when this tick began
 start_row: .space 2
 row_count: .space 2
 jam_channel: .space 2

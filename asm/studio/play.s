@@ -89,6 +89,7 @@ set_tempo:
     move.w d0,song_tempo
     move.l #1773447,d1
     divu d0,d1
+    move.w d1,tick_latch
     move.b d1,CIAB_TALO
     lsr.w #8,d1
     move.b d1,CIAB_TAHI
@@ -132,12 +133,36 @@ voice_stage:
     clr.w voice_mask
     rts
 start_timer_b:
-    move.b #(420&255),CIAB_TBLO
-    move.b #(420>>8),CIAB_TBHI
+    move.w #VOICE_GAP,d0
+timer_b:
+    move.b d0,CIAB_TBLO
+    lsr.w #8,d0
+    move.b d0,CIAB_TBHI
     move.b #0x19,CIAB_CRB
     rts
 
+| The work of a tick takes longer while the beam draws the picture, by up to 2.5 ms. Notes must
+| not: they start a fixed time after the tick began, or at the soonest the safe gap from now.
+.equ VOICE_GAP, 420             | 0.6 ms for Paula to notice that the voice has stopped
+.equ VOICE_START, 2600          | 3.7 ms
+voices_on_time:
+    move.b CIAB_TAHI,d1         | timer A counts down from the latch: what is left of this tick
+1:  move.b d1,d0
+    lsl.w #8,d0
+    move.b CIAB_TALO,d0
+    move.b CIAB_TAHI,d1
+    move.w d0,d2
+    lsr.w #8,d2
+    cmp.b d1,d2
+    bne 1b                      | the low byte ran out in between
+    add.w #VOICE_START,d0
+    sub.w tick_from,d0
+    cmpi.w #VOICE_GAP,d0
+    bge timer_b
+    bra start_timer_b
+
 music_tick:
+    move.w tick_latch,tick_from
     clr.w trigger_mask
     bsr jam_watch
     tst.b playing
@@ -204,7 +229,7 @@ jam_only:
     beq 3f
     move.w d0,voice_mask
     clr.b voice_step
-    bsr start_timer_b
+    bsr voices_on_time
 3:  rts
 
 | A note struck by hand ends when its key does, or a click its button; a sample without an end
