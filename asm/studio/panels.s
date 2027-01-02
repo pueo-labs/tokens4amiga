@@ -3,13 +3,23 @@
 | d0 = row. Is it something a hand can choose? Z set when not. Keeps d0.
 panel_row_ok:
     move.w panel,d1
+    cmpi.w #PANEL_STEPS,d1
+    beq 1f
     add.w d1,d1
     lea panel_rows(pc),a0
     move.w (a0,d1.w),d1
     btst d0,d1
     rts
+1:  moveq #0,d1                 | as many rows as there are steps
+    tst.w d0
+    beq 2f
+    cmp.w steps_count,d0
+    bhi 2f
+    moveq #1,d1
+2:  tst.w d1
+    rts
 panel_rows:                     | bit n = row n
-    .word 0b0111111101100000    | keeper: 5 6 8..14
+    .word 0b0111111111110000    | keeper: 4..14
     .word 0b1111111111111110    | sounds
     .word 0b1101111111111100    | song: 2..12 14 15
     .word 0b0011110111111100    | disk: 2..8 10..13
@@ -23,14 +33,25 @@ panel_row_value:                | d0 = row; Z set when it is a plain action
     btst d0,d1
     rts
 panel_values:
-    .word 0b0000000000100000
+    .word 0b0000000000110000
     .word 0
     .word 0b0000000000111100
-    .word 0
-    .word 0
+    .word 0, 0, 0
 
 panel_key:
+    cmpi.w #PANEL_STEPS,panel
+    bne 10f
     cmpi.w #0x45,d7
+    beq close_steps
+    cmpi.w #0x44,d7
+    beq close_steps
+    moveq #1,d2
+    cmpi.w #0x4d,d7
+    beq steps_key
+    moveq #-1,d2
+    cmpi.w #0x4c,d7
+    beq steps_key
+10: cmpi.w #0x45,d7
     beq close_panel
     cmpi.w #0x42,d7
     beq close_panel
@@ -92,7 +113,7 @@ panel_adjust:                   | d0 = -1 or 1
     jmp adjust_table(pc,d1.w)
 adjust_table:
     .word adjust_keeper-adjust_table, adjust_sound-adjust_table, adjust_song-adjust_table
-    .word adjust_none-adjust_table, adjust_none-adjust_table
+    .word adjust_none-adjust_table, adjust_none-adjust_table, adjust_none-adjust_table
 adjust_none:
     lea m_no_sides,a0
     bra say
@@ -210,7 +231,7 @@ panel_do:
     jmp do_table(pc,d1.w)
 do_table:
     .word do_keeper-do_table, do_sound-do_table, do_song-do_table
-    .word do_disk-do_table, adjust_none-do_table
+    .word do_disk-do_table, adjust_none-do_table, say_step-do_table
 do_sound:
     move.w d5,sound
     bsr keep_voice
@@ -460,7 +481,7 @@ paint_panel:
     rts
 draw_table:
     .word row_keeper-draw_table, row_sounds-draw_table, row_song-draw_table
-    .word row_disk-draw_table, row_help-draw_table
+    .word row_disk-draw_table, row_help-draw_table, row_steps-draw_table
 
 row_sounds:
     lea p_sounds,a0
@@ -608,6 +629,9 @@ row_disk:
 6:  lea d_unsaved,a0            | the line under the heading
     tst.b unsaved
     bne add_text
+    lea d_no_draft,a0
+    cmpi.b #KEEPER_OFFER,keeper_state
+    beq add_text
     lea d_all_saved,a0
     tst.b home_last
     bne add_text
@@ -666,12 +690,16 @@ do_disk:
 will_lose:
     cmpi.w #10,d5
     bcc 1f
-    lea m_sure_open,a0
-    tst.b unsaved
-    bne 9f
     lea m_sure_draft,a0
-    cmpi.b #KEEPER_OFFER,keeper_state
-    beq 8f
+    tst.b unsaved
+    beq 2f
+    lea m_sure_both,a0
+    tst.b keeper_state
+    bne 9f
+    lea m_sure_open,a0
+    bra 8f
+2:  tst.b keeper_state          | also one that is being written, which may replace another
+    bne 8f
 7:  moveq #0,d0
 9:  rts
 1:  move.w d5,d0

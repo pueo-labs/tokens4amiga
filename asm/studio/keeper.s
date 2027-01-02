@@ -13,8 +13,12 @@
 .equ ROLE_LEAD, 4
 
 keeper_reset:
-    clr.b keeper_state
+    lea draft_card,a0
+    move.w #(CARD_BYTES*(2+TAKES_KEPT))/4-1,d0
+1:  clr.l (a0)+                 | no draft, and no earlier takes of another song
+    dbra d0,1b
     move.b #0xff,draft_source
+    bsr log_clear
     clr.b keeper_context+K_HELD
     clr.b next_take
     sf switch_wanted
@@ -27,10 +31,16 @@ do_keeper:                      | d5 = panel row
     add.w d5,d5
     move.w keeper_actions(pc,d5.w),d5
     jmp keeper_actions(pc,d5.w)
-1:  lea m_sides,a0
-    addq.w #2,d5
-    bne say
-    move.w edit_voice,d0        | the hold row: the voice the cursor is on
+1:  addq.w #1,d5
+    beq open_steps
+    addq.w #1,d5
+    beq 2f
+    lea m_sides,a0
+    addq.w #1,d5
+    beq say
+    moveq #-1,d6
+    bra recall_take
+2:  move.w edit_voice,d0        | the hold row: the voice the cursor is on
 hold_voice:                     | d0 = voice 0..3
     lea n_busy,a0
     cmpi.b #KEEPER_WORKING,keeper_state
@@ -45,6 +55,8 @@ keeper_actions:
     .word keeper_forget-keeper_actions
 
 adjust_keeper:
+    cmpi.w #4,panel_row
+    beq recall_take
     cmpi.w #5,panel_row
     bne adjust_none
     lea n_busy,a0
@@ -68,17 +80,29 @@ keeper_ask:
     lea m_long,a0
     cmpi.w #64,song_length
     bcc say
+    bsr hold_draft              | the take on offer stays within reach
+    moveq #-1,d4
+    bsr store_take
     cmpi.b #KEEPER_OFFER,keeper_state
     beq 2f
     cmpi.b #DRAFT,play_pattern
     beq 2f
     move.w song_place,keeper_place
 2:  move.b next_take,keeper_context+K_TAKE
+    move.b next_take,card_take
+    move.b keeper_context+K_BRIEF,card_brief
+    move.b keeper_context+K_HELD,card_held
+    clr.l card_learned
+    clr.w steps_count
+    addq.w #1,take_serial
+    bne 20f
+    addq.w #1,take_serial
+20: move.w take_serial,card_serial
     addq.b #1,next_take
     cmpi.b #99,next_take
     bcs 22f
     clr.b next_take
-22: addq.b #1,draft_serial      | edits of an earlier draft can no longer be undone
+22:
     move.w keeper_place,d0      | places may have gone since the last take
     cmp.w song_length,d0
     bcs 21f
@@ -100,7 +124,7 @@ keeper_ask:
     clr.b K_CLASH(a0)
     clr.b K_CALLS(a0)
     clr.b K_MENDED(a0)
-    clr.w tools_used
+    clr.l tools_used
     clr.w keeper_cells
     lea used_shapes,a1
     moveq #TOOLS-1,d0
@@ -121,13 +145,52 @@ keeper_ask:
 keeper_cancel:
     cmpi.b #KEEPER_WORKING,keeper_state
     bne 9f
-    clr.b keeper_state
     lea n_stopped,a0
-    bsr say
-    bsr back_to_a
-    bsr span_for_song
+give_up:                        | a0 = words: everything is as it was before the question
+    move.l a0,-(sp)
+    bsr restore_draft
+    bsr draft_follows
+    st status_dirty
     st panel_dirty
+    movea.l (sp)+,a0
+    cmpi.b #KEEPER_OFFER,keeper_state
+    bne say
+    lea n_stopped_offer,a0
+    bra say
 9:  rts
+
+| The draft or its card was replaced from the journal or from the takes: the view, the music, the
+| bridge in the picture and the two lines of steps follow. Z set when nothing is on offer.
+draft_follows:
+    cmpi.b #KEEPER_OFFER,keeper_state
+    beq 3f
+    cmpi.b #PLAY_PLACE,playing
+    bne 1f
+    bsr play_stop
+1:  cmpi.b #DRAFT,play_pattern
+    bne 2f
+    sf switch_wanted
+    bsr pattern_of_place
+2:  bsr span_for_song
+    bra 5f
+3:  tst.b playing
+    bne 4f
+    move.b #DRAFT,play_pattern
+4:  moveq #9,d0
+    bsr show_span
+5:  st view_pattern
+    st status_dirty
+    st panel_dirty
+    bsr draw_log
+    cmpi.b #KEEPER_OFFER,keeper_state
+    seq d0
+    tst.b d0
+    rts
+pattern_of_place:               | the pattern at this place of the song comes into view
+    move.w song_place,d0
+    lea song_order,a0
+    move.b (a0,d0.w),play_pattern
+    rts
 
 back_to_a:
     sf switch_wanted
@@ -141,12 +204,15 @@ back_to_a:
 keeper_drop:
     cmpi.b #KEEPER_OFFER,keeper_state
     bne no_draft
+    bsr hold_draft
+    moveq #-1,d4
+    bsr store_take
     clr.b keeper_state
     bsr learn
-    addq.w #1,memory_let_go
+    moveq #STEP_DROP,d0
+    bsr close_draft
     bsr back_to_a
-    bsr span_for_song
-    st panel_dirty
+    bsr draft_follows
     lea n_dropped,a0
     bra say
 no_draft:
@@ -163,6 +229,9 @@ keeper_keep:
     lea m_long,a0
     cmpi.w #64,song_length
     bcc say
+    bsr hold_draft
+    moveq #-1,d4
+    bsr store_take
     move.w keeper_place,d1
     cmp.w song_length,d1
     bcs 1f
@@ -180,41 +249,146 @@ keeper_keep:
     bsr insert_pattern
     bsr close_step
     clr.b keeper_state
+    bsr push_draft              | the same step: one CTRL Z brings the offer back too
     addq.w #1,memory_kept
-    st panel_dirty
+    bsr draft_follows
     lea n_kept,a0
     bra say
 
-| The bridge goes out again, and if its draft is still here it is on offer once more.
-| Returns a0 = words. History has already put the song back.
-unkeep:
+unkeep:                         | the bridge goes out again; another disk never counted it
+    move.b step_head+S_TASTES,d0
+    cmp.b tastes_of,d0
+    bne 9f
+    tst.w memory_kept
+    beq 9f
     subq.w #1,memory_kept
-    bsr span_for_song
-    lea m_undone,a0
-    move.b step_head+S_DRAFT,d0
-    cmp.b draft_serial,d0
-    bne 9f
-    tst.b keeper_state
-    bne 9f
-    move.b #KEEPER_OFFER,keeper_state
-    moveq #9,d0
-    bsr show_span
-    lea n_unkept,a0
 9:  rts
-rekeep:
-    addq.w #1,memory_kept
-    move.b step_head+S_DRAFT,d0
-    cmp.b draft_serial,d0
-    bne 1f
-    clr.b keeper_state
-1:  bsr span_for_song
-    lea n_kept,a0
+
+| ---- Earlier takes ----
+| The last eight that left the offer, each with its card, as they were when they left.
+| a1 = the card of slot d1. Keeps d1.
+take_card:
+    move.w d1,d0
+    mulu #CARD_BYTES,d0
+    lea take_cards,a1
+    adda.l d0,a1
     rts
+.equ SERIAL, card_serial-draft_card
+
+| The take kept aside by hold_draft goes to its own slot if it has one, else to slot d4, or when
+| d4 is minus to an empty one or that of the oldest.
+store_take:
+    cmpi.b #KEEPER_OFFER,card_before
+    bne 9f
+    movem.l d0-d5/a0-a1,-(sp)
+    moveq #-1,d3                | lowest serial so far; an empty slot has 0
+    moveq #0,d1
+1:  bsr take_card
+    move.w SERIAL(a1),d2
+    cmp.w card_before+SERIAL,d2
+    beq 3f
+    cmp.w d3,d2
+    bcc 2f
+    move.w d2,d3
+    move.w d1,d5
+2:  addq.w #1,d1
+    cmpi.w #TAKES_KEPT,d1
+    bne 1b
+    move.w d4,d1
+    bpl 3f
+    move.w d5,d1
+3:  bsr take_card
+    lea card_before,a0
+    bsr copy_card
+    moveq #EARLIER,d0
+    add.w d1,d0
+    moveq #BEFORE,d1
+    bsr copy_pattern
+    movem.l (sp)+,d0-d5/a0-a1
+9:  rts
+
+| d0 = how many other takes can be called back.
+count_takes:
+    movem.l d1-d3/a1,-(sp)
+    moveq #0,d3
+    moveq #TAKES_KEPT-1,d1
+1:  bsr take_card
+    move.w SERIAL(a1),d2
+    beq 2f
+    cmpi.b #KEEPER_OFFER,keeper_state
+    bne 11f
+    cmp.w card_serial,d2
+    beq 2f
+11: addq.w #1,d3
+2:  dbra d1,1b
+    move.w d3,d0
+    movem.l (sp)+,d1-d3/a1
+    rts
+
+| d6 = -1 for the take before this one, 1 for the one after it.
+recall_take:
+    lea n_busy,a0
+    cmpi.b #KEEPER_WORKING,keeper_state
+    beq say
+    move.w #0xffff,d2           | with nothing on offer, back from the newest
+    cmpi.b #KEEPER_OFFER,keeper_state
+    bne 1f
+    move.w card_serial,d2
+1:  moveq #-1,d4                | the slot found
+    moveq #0,d1
+2:  bsr take_card
+    move.w SERIAL(a1),d0
+    beq 5f
+    cmp.w d2,d0
+    beq 5f
+    tst.w d6
+    bpl 3f
+    bcc 5f                      | the highest below
+    tst.w d4
+    bmi 4f
+    cmp.w d3,d0
+    bcs 5f
+    bra 4f
+3:  cmp.w d2,d0                 | the lowest above
+    bcs 5f
+    tst.w d4
+    bmi 4f
+    cmp.w d3,d0
+    bcc 5f
+4:  move.w d0,d3
+    move.w d1,d4
+5:  addq.w #1,d1
+    cmpi.w #TAKES_KEPT,d1
+    bne 2b
+    lea n_first_take,a0
+    tst.w d6
+    bmi 6f
+    lea n_last_take,a0
+6:  tst.w d4
+    bmi say
+    bsr hold_draft
+    move.w d4,d1
+    bsr take_card
+    movea.l a1,a0
+    lea draft_card,a1
+    bsr copy_card
+    moveq #EARLIER,d1
+    add.w d4,d1
+    moveq #DRAFT,d0
+    bsr copy_pattern
+    move.b #KEEPER_OFFER,keeper_state
+    clr.l card_learned
+    bsr store_take              | and the other one takes its place
+    moveq #STEP_TAKE,d0
+    bsr close_draft
+    bsr draft_follows
+    bsr redraw_pattern
+    bra take_words
 
 | Everything that letting go has taught, gone.
 keeper_forget:
     lea memory_tastes,a0
-    moveq #64/4-1,d0
+    moveq #80/4-1,d0
     moveq #0,d1
 1:  or.l (a0),d1
     clr.l (a0)+
@@ -274,18 +448,51 @@ key_context:
 | then tries the other ways first. Asking for another take teaches nothing, and keeping does not
 | narrow the choice either.
 learn:
+    movem.l d2-d3,-(sp)
     lea memory_tastes,a0
     lea used_shapes,a1
-    moveq #TOOLS-1,d0
+    moveq #0,d2
+    moveq #0,d3                 | the tools whose taste moved, so that undo can move it back
 1:  moveq #0,d1
     move.b (a1)+,d1             | shape plus one, or 0
     beq 2f
     cmpi.b #-4,-1(a0,d1.w)
     ble 2f
     subq.b #1,-1(a0,d1.w)
+    bset d2,d3
 2:  addq.l #4,a0
-    dbra d0,1b
+    addq.w #1,d2
+    cmpi.w #TOOLS,d2
+    bne 1b
+    move.l d3,card_learned
+    addq.w #1,memory_let_go
+    movem.l (sp)+,d2-d3
     rts
+| The verdict is taken back. d5 = card_learned as it was. What another disk taught, or what was
+| forgotten on purpose since then, stays as it is.
+unlearn:
+    move.b step_head+S_TASTES,d0
+    cmp.b tastes_of,d0
+    bne 9f
+    tst.w memory_let_go
+    beq 9f
+    subq.w #1,memory_let_go
+    lea memory_tastes,a0
+    lea used_shapes,a1
+    moveq #0,d2
+1:  moveq #0,d1
+    move.b (a1)+,d1
+    beq 2f
+    btst d2,d5
+    beq 2f
+    tst.b -1(a0,d1.w)
+    bpl 2f
+    addq.b #1,-1(a0,d1.w)
+2:  addq.l #4,a0
+    addq.w #1,d2
+    cmpi.w #TOOLS,d2
+    bne 1b
+9:  rts
 
 | ---- The loop ----
 | One step at a time, on the beat when music plays, so you can follow it.
@@ -306,7 +513,7 @@ keeper_step:
     lea keeper_context,a0
     lea memory_tastes,a1
     lea K_LIKES(a0),a2
-    moveq #64/4-1,d0
+    moveq #80/4-1,d0
 3:  move.l (a1)+,(a2)+
     dbra d0,3b
     movea.l policy_entry,a1
@@ -324,7 +531,7 @@ keeper_step:
     addq.b #1,K_CALLS(a4)
     andi.w #3,d1
     move.w d1,tool_shape
-    clr.l tool_reason
+    clr.b tool_reason
     sf borrowed
     move.w d0,d7                | tool
     cmpi.w #T_MEND_KEY,d7
@@ -341,7 +548,7 @@ keeper_step:
     bmi 5f
     btst d0,K_HELD(a4)
     beq 5f
-    lea n_held,a0
+    moveq #R_HELD,d0
     bra log_tool
 5:  clr.w cells_written
     cmpi.w #T_BACK,d7
@@ -358,9 +565,9 @@ keeper_step:
     move.w (sp)+,d7
     move.w cells_written,d0
     beq 7f
-    move.w tools_used,d1
+    move.l tools_used,d1
     bset d7,d1
-    move.w d1,tools_used
+    move.l d1,tools_used
     lea used_shapes,a0
     move.w tool_shape,d1
     addq.w #1,d1
@@ -378,15 +585,14 @@ keeper_step:
     bls 8f
     moveq #9,d0
 8:  bsr show_span
-    lea n_needless,a0
+    moveq #R_NEEDLESS,d0
     tst.w cells_written
     beq log_tool
-    suba.l a0,a0
+    moveq #0,d0
     bra log_tool
 refuse:
     lea n_unknown,a0
-    bsr say
-    bra keeper_cancel
+    bra give_up
 
 tool_roles: .byte 0,1,2,2,3,4,4,0,1,2,4,0,0,0,1,4
     .balign 2
@@ -405,17 +611,15 @@ tool_voice:
     rts
 
 keeper_done:
+    lea n_empty,a0
+    tst.w keeper_cells
+    beq give_up
     move.b #KEEPER_OFFER,keeper_state
+    moveq #STEP_TAKE,d0
+    bsr close_draft
     moveq #9,d0
     bsr show_span
     st panel_dirty
-    tst.w keeper_cells
-    bne 1f
-    clr.b keeper_state
-    bsr back_to_a
-    bsr span_for_song
-    lea n_empty,a0
-    bra say
 1:  tst.b playing
     bne 2f
     move.b #DRAFT,play_pattern
@@ -846,7 +1050,7 @@ tool_harmony:
     beq 1f
     move.b tool_shape+1,draft_form
     bra 2f
-1:  move.l #tw_held,tool_reason
+1:  move.b #R_CHORDS,tool_reason
 2:  moveq #0,d0
     bsr form_bar
     moveq #ROLE_CHORD,d2
@@ -1600,30 +1804,53 @@ brief_name:                     | d0 = brief
     adda.w d0,a0
     rts
 
-| d7 = tool, a0 = reason it was passed over, or 0 to describe what it did.
+| d7 = tool, d0 = why it was passed over, or 0. Every step goes on the card, and on the screen.
+.equ R_NEEDLESS, 1
+.equ R_HELD, 2
+.equ R_BORROWED, 3
+.equ R_CHORDS, 4
 log_tool:
-    move.l a0,-(sp)
-    bsr line_start
-    moveq #0,d0
-    move.b keeper_context+K_CALLS,d0
-    bsr add_two
-    move.b #32,(a2)+
-    move.b #32,(a2)+
-    move.w d7,d0                | four ways to each tool
-    add.w d0,d0
-    add.w d0,d0
-    add.w tool_shape,d0
-    add.w d0,d0
-    add.w d0,d0
-    lea tool_words,a0
-    movea.l (a0,d0.w),a0
-    move.l (sp),d2
-    bne 1f                      | passed over: say why
-    move.l tool_reason,d2
+    tst.w d0
+    bne 1f
+    move.b tool_reason,d0
     bne 1f
     tst.b borrowed
     beq 1f
-    move.l #n_borrowed,d2
+    moveq #R_BORROWED,d0
+1:  move.w steps_count,d1
+    cmpi.w #K_BUDGET,d1
+    bcc 9f
+    addq.w #1,steps_count
+    move.w d7,d2                | four ways to each tool
+    add.w d2,d2
+    add.w d2,d2
+    add.w tool_shape,d2
+    lea card_steps,a0
+    move.w d1,d3
+    lsl.w #2,d3
+    adda.w d3,a0
+    move.b d2,(a0)+
+    move.b d0,(a0)+
+    move.w cells_written,(a0)
+    cmpi.b #R_HELD,d0
+    bne 2f
+    clr.w (a0)
+2:  move.w d1,d0
+    bsr step_line
+    bra log_line
+9:  rts
+
+| d0 = number of a step on the card, from 0. a0 = it in words: name, what it did, and why.
+step_line:
+    movem.l d2-d3/a1,-(sp)
+    bsr step_start
+    move.l (a1),d3              | tool and way, reason, cells
+    swap d3
+    moveq #0,d2
+    move.b d3,d2
+    lsl.w #2,d2
+    lea step_reasons(pc),a1
+    move.l (a1,d2.w),d2
 1:  move.b (a0)+,(a2)+          | name, then a tab, then the musical reason
     beq 4f
     cmpi.b #9,-1(a2)
@@ -1634,17 +1861,132 @@ log_tool:
     beq 1b
     movea.l d2,a0
     bsr add_text
-    tst.l (sp)
-    bne 5f
+    cmpi.b #R_BORROWED,d3       | passed over: no cells to count
+    bcs 5f
     bra 41f
 4:  subq.l #1,a2
 41: lea n_cells,a0
     bsr add_text
-    move.w cells_written,d0
+    swap d3
+    move.w d3,d0
     bsr add_number
 5:  clr.b (a2)+
-    addq.l #4,sp
     lea line_buffer,a0
+    movem.l (sp)+,d2-d3/a1
+    rts
+step_reasons: .long 0, n_needless, n_held, n_borrowed, tw_held
+| Begin a line with the number of step d0. a0 = the words for its tool, a1 = its four bytes.
+step_start:
+    lea card_steps,a1
+    add.w d0,d0
+    add.w d0,d0
+    adda.w d0,a1
+    lsr.w #2,d0
+    addq.w #1,d0
+    bsr line_start
+    bsr add_two
+    move.b #32,(a2)+
+    move.b #32,(a2)+
+    moveq #0,d0
+    move.b (a1),d0
+    lsl.w #2,d0
+    lea tool_words,a0
+    movea.l (a0,d0.w),a0
+    rts
+
+| The last two steps of the draft on offer, or nothing.
+draw_log:
+    bsr log_clear
+    cmpi.b #KEEPER_OFFER,keeper_state
+    bne 9f
+    move.w steps_count,d0
+    subq.w #2,d0
+    bmi 9f
+    move.w d0,-(sp)
+    bsr step_line
+    bsr log_line
+    move.w (sp)+,d0
+    addq.w #1,d0
+    bsr step_line
+    bra log_line
+9:  rts
+
+| The whole list, one step a row, for as long as the draft is there.
+open_steps:
+    lea n_busy,a0
+    cmpi.b #KEEPER_WORKING,keeper_state
+    beq say
+    cmpi.b #KEEPER_OFFER,keeper_state
+    bne no_draft
+    move.w #PANEL_STEPS,panel
+    move.w #1,panel_row
+    sf steps_top
+    bsr draw_panel
+say_step:                       | the chosen row in full
+    move.w panel_row,d0
+    subq.w #1,d0
+    add.b steps_top,d0
+    bsr step_line
+    bra say
+steps_key:                      | d2 = 1 down, -1 up; round at the ends
+    moveq #0,d0
+    move.b steps_top,d0
+    add.w panel_row,d0
+    subq.w #1,d0
+    add.w d2,d0
+    bpl 1f
+    move.w steps_count,d0
+    subq.w #1,d0
+1:  cmp.w steps_count,d0
+    bcs 2f
+    moveq #0,d0
+2:  moveq #0,d1                 | fifteen rows; the list moves up when there are more
+    cmpi.w #15,d0
+    bcs 3f
+    move.w d0,d1
+    subi.w #14,d1
+3:  move.b d1,steps_top
+    sub.w d1,d0
+    addq.w #1,d0
+    move.w d0,panel_row
+    bsr draw_panel
+    bra say_step
+close_steps:
+    move.w #PANEL_KEEPER,panel
+    move.w #7,panel_row
+    lea t_space,a0
+    bsr say
+    bra draw_panel
+row_steps:
+    lea p_steps,a0
+    move.w d5,d0
+    bne 1f
+    bsr add_text
+    moveq #0,d0
+    move.b card_take,d0
+    addq.w #1,d0
+    bra add_number
+1:  subq.w #1,d0
+    add.b steps_top,d0
+    cmp.w steps_count,d0
+    bcc 9f
+    bsr step_start
+    subq.l #1,a2
+    moveq #17,d1
+2:  move.b (a0)+,d0
+    cmpi.b #9,d0
+    beq 3f
+    move.b d0,(a2)+
+    subq.w #1,d1
+    bne 2b
+3:  move.b #32,(a2)+
+    subq.w #1,d1
+    bpl 3b
+    move.w 2(a1),d0
+    bne add_number
+    move.b #'-',(a2)+
+9:  rts
+
 | a0 = words: scroll the two log lines and add them below.
 log_line:
     move.l a0,-(sp)
@@ -1666,11 +2008,24 @@ row_keeper:
     jmp keeper_rows(pc,d0.w)
 keeper_rows:
     .word kr_title-keeper_rows, kr_hearing-keeper_rows, kr_from-keeper_rows, kr_to-keeper_rows
-    .word kr_none-keeper_rows, kr_brief-keeper_rows, kr_hold-keeper_rows, kr_none-keeper_rows
+    .word kr_takes-keeper_rows, kr_brief-keeper_rows, kr_hold-keeper_rows, kr_steps-keeper_rows
     .word kr_ask-keeper_rows, kr_switch-keeper_rows, kr_context-keeper_rows, kr_keep-keeper_rows
     .word kr_undo-keeper_rows, kr_drop-keeper_rows, kr_forget-keeper_rows, kr_memory-keeper_rows
 kr_none:
     rts
+kr_takes:
+    move.b #102,(a2)+
+    move.b #32,(a2)+
+    lea k_takes,a0
+    bsr add_text
+    bsr count_takes
+    bsr add_number
+    move.b #32,(a2)+
+    move.b #103,(a2)+
+    rts
+kr_steps:
+    lea k_steps,a0
+    bra add_text
 kr_title:
     lea p_keeper,a0
     bra add_text
@@ -1765,7 +2120,7 @@ kr_hearing:
     lea k_take,a0
     bsr add_text
     moveq #0,d0
-    move.b keeper_context+K_TAKE,d0
+    move.b card_take,d0
     addq.w #1,d0
     bsr add_number
     lea k_hearing,a0
@@ -1874,9 +2229,14 @@ n_brief: .asciz ". YOU ASKED: "
 n_ready: .asciz "HERE IS A DRAFT. F7 SWITCHES A AND DRAFT ON THE BAR, F8 PLAYS IT IN PLACE."
 n_empty: .asciz "KEEPER: I HAD NOTHING TO WORK WITH THERE. NOTHING CHANGED."
 n_stopped: .asciz "STOPPED. THE SONG IS AS YOU LEFT IT."
-n_dropped: .asciz "LET GO. NEXT TIME I TRY OTHER WAYS FIRST."
+n_dropped: .asciz "LET GO. CTRL Z BRINGS IT BACK. NEXT TIME I TRY OTHER WAYS FIRST."
 n_kept: .asciz "KEPT. IT SITS BETWEEN A AND B NOW. CTRL Z TAKES IT OUT AGAIN."
 n_unkept: .asciz "TAKEN OUT AGAIN. THE DRAFT IS STILL HERE."
+n_is_back: .asciz " IS ON OFFER, JUST AS YOU LEFT IT."
+n_put_away: .asciz "NO DRAFT IS ON OFFER NOW. CTRL Z AND Y STILL REACH IT."
+n_first_take: .asciz "THERE IS NO EARLIER TAKE."
+n_last_take: .asciz "THERE IS NO LATER TAKE. ASK FOR ANOTHER ONE BELOW."
+n_stopped_offer: .asciz "STOPPED. THE DRAFT YOU HAD IS STILL HERE."
 n_no_draft: .asciz "ASK FOR A BRIDGE FIRST: F3, THEN RETURN."
 n_context: .asciz "HALF OF A, THE DRAFT, THEN B."
     .balign 4

@@ -208,17 +208,18 @@ take_clicks:
     clr.b mouse_hit
     rts
 
+| A call reaches 32 KiB either way, so what everybody calls sits in the middle.
 .include "asm/studio/disk.s"
+.include "asm/studio/store.s"
 .include "asm/studio/play.s"
 .include "asm/studio/video.s"
+.include "asm/studio/title.s"
+.include "asm/studio/keeper.s"
 .include "asm/studio/text.s"
 .include "asm/studio/view.s"
 .include "asm/studio/editor.s"
 .include "asm/studio/history.s"
 .include "asm/studio/blocks.s"
 .include "asm/studio/panels.s"
-.include "asm/studio/keeper.s"
-.include "asm/studio/store.s"
-.include "asm/studio/title.s"
 .include "asm/studio/words.s"
 .include "asm/studio/data.s"

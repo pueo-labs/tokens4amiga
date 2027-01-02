@@ -39,7 +39,7 @@
 .equ K_CALLS, 7                 | tools used so far
 .equ K_MENDED, 8                | bit 0 key mended, bit 1 clash mended
 .equ K_LIKES, 16                | a signed byte for each tool and way: 0, down to -4 let go
-.equ K_SIZE, 80
+.equ K_SIZE, 96
 .equ K_BUDGET, 20               | most tools in one take
 
 policy_choose:

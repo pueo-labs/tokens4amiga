@@ -2,12 +2,17 @@
 | Pattern 26 is only the tail of the song file; the keeper works beyond it.
 .equ DRAFT, 27
 .equ BACKUP, 28
+.equ BEFORE, 29                 | the draft as it was before the keeper or a hand replaced it
+.equ EARLIER, 30                | takes that left the offer
+.equ TAKES_KEPT, 8
+.equ SLOTS, EARLIER+TAKES_KEPT
 
 .equ PANEL_KEEPER, 0
 .equ PANEL_SOUNDS, 1
 .equ PANEL_SONG, 2
 .equ PANEL_DISK, 3
 .equ PANEL_HELP, 4
+.equ PANEL_STEPS, 5
 
 desk_open:
     lea ui_text,a0
@@ -18,9 +23,9 @@ desk_open:
     move.w #(ROWS+MIDDLE*2+1)*640/4-1,d0
 2:  clr.l (a0)+
     dbra d0,2b
-    move.b #0xff,draft_source
     bsr draw_piano
     bsr refresh_all
+    bsr draw_log
     lea m_ready,a0
     bsr say
     rts

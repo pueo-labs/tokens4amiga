@@ -1,5 +1,6 @@
 | Undo and redo. Every change to the song or to the draft becomes one step: a head record
-| that says where the hand was, then one record for each longword that changed.
+| that says where the hand was, then one record for each longword that changed. A take of the
+| keeper's that is replaced, let go, kept or called back is such a step too.
 | A record is twelve bytes: number of the longword, two spare, what it was, what it became.
 .equ RECORDS, 4096              | a power of two
 .equ STEP_MARK, 0xffff
@@ -8,10 +9,12 @@
 .equ STEP_CELLS, 0
 .equ STEP_SONG, 1
 .equ STEP_KEEP, 2
+.equ STEP_TAKE, 3               | another draft took the place of this one
+.equ STEP_DROP, 4
 
 | The head record's two longwords, also kept in step_head while a step is being made
 .equ S_KIND, 0
-.equ S_DRAFT, 1                 | which draft was on offer
+.equ S_TASTES, 1                | whose memory the keeper had
 .equ S_PLACE, 2
 .equ S_PATTERN, 3
 .equ S_ROW, 4
@@ -28,7 +31,7 @@ step_begin:
     move.l a0,-(sp)
     lea step_head,a0
     move.b d0,(a0)+
-    move.b draft_serial,(a0)+
+    move.b tastes_of,(a0)+
     move.b song_place+1,(a0)+
     move.b play_pattern,(a0)+
     move.b edit_row+1,(a0)+
@@ -54,6 +57,7 @@ push_change:
     cmpi.b #DRAFT,step_head+S_PATTERN
     beq 1f
     st unsaved                  | a draft is not part of the song yet
+    st panel_dirty              | the disk panel says whether all is saved
 1:  tst.b step_pending
     beq 2f
     sf step_pending
@@ -187,85 +191,144 @@ close_step:
     bsr push_change
     bra 2b
 
+| ---- A whole draft ----
+| The draft and its card, kept aside before either is replaced. push_draft records what became
+| different, so that undo brings back the very draft that was there, typed notes and all.
+hold_draft:
+    movem.l d0-d1/a0-a1,-(sp)
+    moveq #BEFORE,d0
+    moveq #DRAFT,d1
+    bsr copy_pattern
+    lea draft_card,a0
+    lea card_before,a1
+    bsr copy_card
+    movem.l (sp)+,d0-d1/a0-a1
+    rts
+restore_draft:
+    movem.l d0-d1/a0-a1,-(sp)
+    moveq #DRAFT,d0
+    moveq #BEFORE,d1
+    bsr copy_pattern
+    lea card_before,a0
+    lea draft_card,a1
+    bsr copy_card
+    movem.l (sp)+,d0-d1/a0-a1
+    rts
+copy_card:                      | a0 to a1
+    moveq #CARD_BYTES/4-1,d0
+1:  move.l (a0)+,(a1)+
+    dbra d0,1b
+    rts
+
+| d0 = kind: one step for everything that changed since hold_draft.
+close_draft:
+    bsr step_begin
+    move.b #DRAFT,step_head+S_PATTERN
+push_draft:
+    movem.l d0-d3/a2-a3,-(sp)
+    move.w #(1024+DRAFT*PATTERN_BYTES)/4,d0
+    lea patterns+DRAFT*PATTERN_BYTES,a2
+    lea patterns+BEFORE*PATTERN_BYTES,a3
+    move.w #PATTERN_BYTES/4-1,d3
+    bsr 1f
+    move.w #(1024+SLOTS*PATTERN_BYTES)/4,d0
+    lea draft_card,a2
+    lea card_before,a3
+    moveq #CARD_BYTES/4-1,d3
+    bsr 1f
+    movem.l (sp)+,d0-d3/a2-a3
+    rts
+1:  move.l (a3)+,d1
+    move.l (a2)+,d2
+    bsr push_change             | nothing happens when they are the same
+    addq.w #1,d0
+    dbra d3,1b
+    rts
+
 | CTRL Z
 undo_any:
     bsr may_write
     bne 9f
-1:  move.w hist_now,d0
+    lea m_no_undo,a0
+    move.w hist_now,d0
     cmp.w hist_tail,d0
-    beq 8f
+    beq say
 2:  subq.w #1,d0
     andi.w #RECORDS-1,d0
     bsr record_at
     cmpi.w #STEP_MARK,(a1)
     bne 2b
     move.w d0,hist_now
-    bsr step_stands             | an edit of a draft that is gone has nothing to change
-    beq 1b
+    move.l card_learned,d5
     moveq #4,d3
     bsr apply_step
-    tst.b step_head+S_KIND
+    move.b step_head+S_KIND,d4
     bne 3f
     subq.w #1,notes_written
-3:  lea m_undone,a0
-    cmpi.b #STEP_KEEP,step_head+S_KIND
+3:  cmpi.b #STEP_KEEP,d4
     bne 4f
     bsr unkeep
-4:  move.l a0,-(sp)
-    bsr step_view
-    movea.l (sp)+,a0
-    bra say
-8:  lea m_no_undo,a0
-    bra say
+4:  cmpi.b #STEP_DROP,d4
+    bne 5f
+    bsr unlearn
+5:  lea m_undone,a0
+    cmpi.b #STEP_KEEP,d4
+    bne 6f
+    lea n_unkept,a0
+    bra 6f
 9:  rts
 
 | CTRL Y
 redo_any:
     bsr may_write
     bne 9b
-1:  move.w hist_now,d0
+    lea m_no_redo,a0
+    move.w hist_now,d0
     cmp.w hist_top,d0
-    beq 8f
-    bsr record_at
-    bsr step_stands
-    seq d4
-    moveq #0,d3
-    tst.b d4
-    bne 2f
+    beq say
     moveq #8,d3
-2:  bsr apply_step
+    bsr apply_step
     move.w d0,hist_now
-    tst.b d4
-    bne 1b
-    tst.b step_head+S_KIND
+    move.b step_head+S_KIND,d4
     bne 3f
     addq.w #1,notes_written
-3:  lea m_redone,a0
-    cmpi.b #STEP_KEEP,step_head+S_KIND
+3:  cmpi.b #STEP_KEEP,d4
     bne 4f
-    bsr rekeep
-4:  move.l a0,-(sp)
+    addq.w #1,memory_kept
+4:  cmpi.b #STEP_DROP,d4
+    bne 5f
+    bsr learn
+5:  lea m_redone,a0
+    cmpi.b #STEP_KEEP,d4
+    bne 6f
+    lea n_kept,a0
+6:  move.l a0,-(sp)
     bsr step_view
     movea.l (sp)+,a0
-    bra say
-8:  lea m_no_redo,a0
-    bra say
-
-| a1 = head record. Z set when it changed a draft that is no longer on offer.
-step_stands:
-    cmpi.b #DRAFT,4+S_PATTERN(a1)
-    bne 9f
+    cmpi.b #STEP_KEEP,d4
+    bcs say
+    move.l a0,-(sp)
+    bsr draft_follows
+    movea.l (sp)+,a0
+    beq say
+    cmpi.b #STEP_KEEP,d4
+    beq say
+| What to say when a take has come or gone.
+take_words:
+    lea n_put_away,a0
     cmpi.b #KEEPER_OFFER,keeper_state
-    bne 8f
-    move.b 4+S_DRAFT(a1),d1
-    cmp.b draft_serial,d1
-    bne 8f
-    moveq #1,d1
-9:  rts
-8:  moveq #0,d1
-    rts
+    bne say
+    bsr line_start
+    lea k_take,a0
+    bsr add_text
+    moveq #0,d0
+    move.b card_take,d0
+    addq.w #1,d0
+    bsr add_number
+    lea n_is_back,a0
+    bra say_built
 
-| d0 = head record, d3 = 4 to take the step back, 8 to do it again, 0 to pass over it.
+| d0 = head record, d3 = 4 to take the step back, 8 to do it again.
 | Returns d0 = the record after the step. step_head holds its head.
 apply_step:
     bsr record_at
@@ -282,8 +345,6 @@ apply_step:
     move.w (a1),d1
     cmpi.w #STEP_MARK,d1
     beq 9f
-    tst.w d3
-    beq 1b
     cmpi.w #HEAD_LONGS,d1
     bcc 2f
     st head_touched

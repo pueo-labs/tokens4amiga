@@ -403,6 +403,7 @@ same_disk:
     clr.b home_last             | the song on the desk came from no shelf of this disk
     clr.b home_shelves
     addq.w #1,memory_nights
+    addq.b #1,tastes_of
     st panel_dirty
     bsr drive_off
     lea m_other_disk,a0

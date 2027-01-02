@@ -38,12 +38,7 @@ panel_dirty: .space 1
 status_dirty: .space 1
 renaming: .space 1
 armed: .space 1
-keeper_state: .space 1
-keeper_next: .space 1
-draft_source: .space 1
 view_pattern: .space 1
-key_minor: .space 1
-key_tonic: .space 1
 scale_size: .space 1
 clash_fix: .space 1
 in_title: .space 1
@@ -61,9 +56,11 @@ step_pending: .space 1
 head_touched: .space 1
 tempo_touched: .space 1
 move_fault: .space 1
-draft_serial: .space 1        | tells one draft from the next, for undo
 next_take: .space 1
 draft_form: .space 1
+tool_reason: .space 1
+tastes_of: .space 1           | counts the disks whose memory was read, for undo
+steps_top: .space 1
 borrowed: .space 1
 home_last: .space 1           | the shelf this song was last read from or saved to, plus one
 home_shelves: .space 1        | bit n: what shelf n holds is an earlier state of this very song
@@ -104,11 +101,9 @@ tool_shape: .space 2
 id_salt: .space 2
 rename_at: .space 2
 notes_written: .space 2
-keeper_place: .space 2
 keeper_wait: .space 2
-keeper_cells: .space 2
 cells_written: .space 2
-tools_used: .space 2
+take_serial: .space 2
 bass_now: .space 2
 lead_now: .space 2
 glow_now: .space 8
@@ -177,14 +172,13 @@ line_buffer: .space 128
 cell_text: .space 8
 piano_lit: .space 4
 row_dirty: .space 64
+tools_used: .space 4
 held_at: .space 4
 held_was: .space 4
 clip_at: .space 4
-tool_reason: .space 4
 step_head: .space 8
 rename_text: .space 20
 voice_octave: .space 4
-used_shapes: .space 16
 clip_cells: .space PATTERN_BYTES
 voice_for: .space 8
 voice_in_a: .space 8
@@ -209,7 +203,7 @@ memory_old_likes: .space 16      | disks written before the tastes below; not re
 memory_copy: .space 4
 memory_shelves: .space 20*4
 memory_ids: .space 4*4          | which song each shelf holds
-memory_tastes: .space 64        | a signed byte for each tool and shape: what you let go
+memory_tastes: .space 80        | a signed byte for each tool and shape: what you let go
 memory_end:
 .equ MEMORY_SIZE, memory_end-memory_block
 memory_side: .space 2
@@ -236,7 +230,30 @@ verify_buffer: .space 5632
 .equ SONG_PATTERNS, 26
 song_file:
 song_header: .space 1024
-patterns: .space PATTERN_BYTES*29
+patterns: .space PATTERN_BYTES*SLOTS
+| What goes with the draft in pattern 27. History reaches this far: a take that is replaced, let
+| go, kept or called back is a step like any other, and brings all of this with it.
+    .balign 4
+draft_card:
+keeper_state: .space 1
+draft_source: .space 1          | A
+keeper_next: .space 1           | B
+card_take: .space 1
+keeper_place: .space 2
+card_serial: .space 2           | tells one take from every other
+card_brief: .space 1
+card_held: .space 1
+key_tonic: .space 1
+key_minor: .space 1
+card_learned: .space 4          | the tools whose taste sank when this draft was let go
+keeper_cells: .space 2
+steps_count: .space 2
+used_shapes: .space 20          | the way each tool was used, plus one
+card_steps: .space 4*K_BUDGET   | tool and way, reason, cells
+card_end:
+.equ CARD_BYTES, card_end-draft_card
+card_before: .space CARD_BYTES  | the card as it was, beside the pattern in BEFORE
+take_cards: .space CARD_BYTES*TAKES_KEPT
 .equ song_order, song_header+H_ORDER
 .equ song_length, song_header+H_LENGTH
 .equ song_voices, song_header+H_VOICES
