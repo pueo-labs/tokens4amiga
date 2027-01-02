@@ -725,6 +725,19 @@ fn keeper() -> Step {
                 )?;
                 d.judge_draft(&before)?;
                 drafts.push(d.pattern(DRAFT));
+                if std::env::var_os("PATTERNB_TAKES").is_some() {
+                    let p = drafts.last().expect("pushed");
+                    let notes: Vec<usize> = (0..4)
+                        .map(|v| (0..ROWS).filter(|&r| p.0[r][v].note != 0).count())
+                        .collect();
+                    println!(
+                        "  {}: from {} to {}, ways {:?}, notes {notes:?}",
+                        drafts.len() - 1,
+                        d.byte("draft_source"),
+                        d.byte("keeper_next"),
+                        d.bytes("used_shapes", 0, 17)
+                    );
+                }
             }
             d.row(13)?;
             d.m.tap(key::RETURN);
@@ -739,13 +752,13 @@ fn keeper() -> Step {
         }
     }
     let total = drafts.len();
-    let mut different = 0;
-    for (i, p) in drafts.iter().enumerate() {
-        different += usize::from(!drafts[..i].contains(p));
-    }
+    let twins: Vec<(usize, usize)> = (0..total)
+        .filter_map(|i| Some((drafts[..i].iter().position(|p| *p == drafts[i])?, i)))
+        .collect();
+    let different = total - twins.len();
     ensure(
-        different >= total - 2,
-        format!("only {different} of {total} drafts differ"),
+        twins.is_empty(),
+        format!("only {different} of {total} drafts differ: {twins:?}"),
     )?;
     d.say(&format!(
         "{total} drafts judged from outside: in key, held voices intact, {different} different"

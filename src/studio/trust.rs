@@ -865,11 +865,8 @@ pub(super) fn sessions(name: &'static str, seed: u32, keys: usize) -> Step {
             "undoing everything did not lead back to the song as it was opened",
         )?;
     }
-    loop {
-        d.ctrl('y');
-        if d.message().contains("NOTHING TO DO AGAIN") {
-            break;
-        }
+    for _ in 0..back {
+        d.ctrl('y'); // not to the top: the last keys may have been an undo
     }
     let again = d.work();
     ensure(
