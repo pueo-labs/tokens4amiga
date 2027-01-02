@@ -7,51 +7,51 @@
 fetch_song:
     move.w #SONG_TRACKS,d1
     lea song_store,a0
-    bsr tracks_read
+    jbsr tracks_read
     tst.w d0
-    bne 9f
+    jne 9f
     lea song_store,a0
 | a0 = song file: d0 = 0 when the magic, sum and limits are right.
 check_song:
     cmpi.l #0x50425331,(a0)
-    bne 8f
+    jne 8f
     move.w H_LENGTH(a0),d0
-    beq 8f
+    jeq 8f
     cmpi.w #64,d0
-    bhi 8f
+    jhi 8f
     move.w H_PATTERNS(a0),d0
-    beq 8f
+    jeq 8f
     cmpi.w #SONG_PATTERNS,d0
-    bhi 8f
+    jhi 8f
     move.w H_TEMPO(a0),d0       | the sum says it was written whole; this says it is sane
     cmpi.w #60,d0
-    bcs 8f
+    jcs 8f
     cmpi.w #220,d0
-    bhi 8f
+    jhi 8f
     move.w H_SPEED(a0),d0
     cmpi.w #2,d0
-    bcs 8f
+    jcs 8f
     cmpi.w #15,d0
-    bhi 8f
+    jhi 8f
     lea H_ORDER(a0),a1
     move.w H_LENGTH(a0),d1
     subq.w #1,d1
 1:  moveq #0,d0
     move.b (a1)+,d0
     cmp.w H_PATTERNS(a0),d0
-    bcc 8f
+    jcc 8f
     dbra d1,1b
     lea 1024(a0),a1
     move.w #SONG_PATTERNS*ROWS*4-1,d1
 2:  cmpi.b #NOTE_OFF,(a1)
-    bhi 8f
+    jhi 8f
     cmpi.b #INSTRUMENTS,1(a1)
-    bhi 8f
+    jhi 8f
     cmpi.b #15,2(a1)
-    bhi 8f
+    jhi 8f
     addq.l #4,a1
     dbra d1,2b
-    bra song_sum
+    jra song_sum
 8:  moveq #1,d0
 9:  rts
 song_sum:                       | a0 = file, d0 = sum of every longword
@@ -62,44 +62,44 @@ song_sum:                       | a0 = file, d0 = sum of every longword
     dbra d1,1b
     movea.l (sp)+,a0
     tst.l d0
-    beq 2f
+    jeq 2f
     moveq #1,d0
 2:  rts
 
 | Put the song in song_store on the desk.
 adopt_song:
-    bsr play_stop
+    jbsr play_stop
     lea song_store,a0
     lea song_file,a1
     move.w #SONG_BYTES/4-1,d0
 1:  move.l (a0)+,(a1)+
     dbra d0,1b
-    bsr bind_instruments
-    bsr song_volumes
+    jbsr bind_instruments
+    jbsr song_volumes
     sf unsaved
     addq.l #1,song_opened
     move.w song_header+H_TEMPO,d0
-    bsr set_tempo
+    jbsr set_tempo
     move.b song_header+H_SPEED+1,song_speed
     clr.w edit_row
     clr.w song_place
     move.b song_order,play_pattern
-    bsr keeper_reset
-    bsr span_for_song
-    bsr history_reset
+    jbsr keeper_reset
+    jbsr span_for_song
+    jbsr history_reset
     sf mark_kind
     sf past_end
     clr.b home_last             | whoever read it from a shelf says so afterwards
     clr.b home_shelves
     tst.l song_header+H_ID
-    bne 2f
-    bsr new_id
+    jne 2f
+    jbsr new_id
     move.l d0,song_header+H_ID
-2:  bsr find_voices
+2:  jbsr find_voices
     st view_pattern
     st status_dirty
     st panel_dirty
-    bra draw_heads
+    jra draw_heads
 
 | d0 = a number no other song on this desk is likely to have. Never 0.
 new_id:
@@ -111,7 +111,7 @@ new_id:
     addq.w #7,id_salt
     add.w id_salt,d0
     add.w memory_nights,d0
-    bne 1f
+    jne 1f
     addq.w #1,d0
 1:  rts
 
@@ -122,10 +122,10 @@ song_volumes:
     lea sample_bank+I_VOLUME,a2
     moveq #INSTRUMENTS-1,d0
 1:  move.b (a0)+,d1
-    beq 2f
+    jeq 2f
     subq.b #1,d1
     cmpi.b #64,d1
-    bls 3f
+    jls 3f
 2:  move.b (a2),d1
 3:  move.b d1,(a1)
     lea I_SIZE(a1),a1
@@ -136,16 +136,16 @@ song_volumes:
     moveq #INSTRUMENTS-1,d0
 4:  move.b (a0)+,d1
     cmpi.b #8,d1
-    ble 5f
+    jle 5f
     moveq #8,d1
 5:  cmpi.b #-8,d1
-    bge 6f
+    jge 6f
     moveq #-8,d1
 6:  move.b d1,(a1)+
     moveq #6,d2
 7:  move.b (a0)+,d1
     cmpi.b #9,d1
-    bls 8f
+    jls 8f
     moveq #9,d1
 8:  move.b d1,(a1)+
     dbra d2,7b
@@ -153,35 +153,35 @@ song_volumes:
     rts
 
 busy:                           | a0 = words to show while the disk turns
-    bsr say
-    bra frame_sync
+    jbsr say
+    jra frame_sync
 
 open_factory:                   | d5 = 0 or 1
     lea m_reading,a0
-    bsr busy
-    bsr same_disk
-    bne 9f
+    jbsr busy
+    jbsr same_disk
+    jne 9f
     move.w d5,d0
     mulu #SONG_TRACKS,d0
     addi.w #FACTORY_TRACK,d0
-    bsr fetch_song
+    jbsr fetch_song
 opened:
     tst.w d0
-    bne 1f
-    bsr drive_off
-    bsr adopt_song
+    jne 1f
+    jbsr drive_off
+    jbsr adopt_song
     lea m_loaded,a0
-    bra say
-1:  bsr disk_there
-    beq no_disk
-    bsr drive_off
+    jra say
+1:  jbsr disk_there
+    jeq no_disk
+    jbsr drive_off
     lea m_read_bad,a0
-    bra say
+    jra say
 9:  rts
 no_disk:
-    bsr drive_off
+    jbsr drive_off
     lea m_no_disk,a0
-    bra say
+    jra say
 
 open_blank:
     lea song_store,a0
@@ -194,15 +194,15 @@ open_blank:
     move.w #6,H_SPEED(a0)
     move.w #1,H_LENGTH(a0)
     move.w #1,H_PATTERNS(a0)
-    bsr new_id
+    jbsr new_id
     move.l d0,song_store+H_ID
-    bsr new_name
-    bsr adopt_song
+    jbsr new_name
+    jbsr adopt_song
     sf panel_focus              | the next key is a note, so it has to land in the pattern
-    bsr draw_cursor
-    bsr draw_hint
+    jbsr draw_cursor
+    jbsr draw_hint
     lea m_blank,a0
-    bra say
+    jra say
 
 | A name for a new song, from two short lists, that none of the shelves has. d0 = its id.
 new_name:
@@ -213,26 +213,26 @@ new_name:
 1:  lea song_store+H_TITLE,a1
     move.w d4,d0
     lea name_first(pc),a0
-    bsr name_word
+    jbsr name_word
     move.b #32,(a1)+
     move.w d4,d0
     lsr.w #4,d0
     lea name_second(pc),a0
-    bsr name_word
+    jbsr name_word
 2:  cmpa.l #song_store+H_TITLE+20,a1
-    bcc 3f
+    jcc 3f
     move.b #32,(a1)+
-    bra 2b
+    jra 2b
 3:  lea memory_shelves,a2
     moveq #3,d3
 4:  lea song_store+H_TITLE,a0
     movea.l a2,a1
     moveq #19,d2
 5:  cmpm.b (a0)+,(a1)+
-    bne 6f
+    jne 6f
     dbra d2,5b
     addi.w #17,d4               | taken: another pair
-    bra 1b
+    jra 1b
 6:  lea 20(a2),a2
     dbra d3,4b
     movem.l (sp)+,d2-d4/a2
@@ -240,14 +240,14 @@ new_name:
 name_word:                      | a0 = sixteen words that end in zero, d0 = which
     andi.w #15,d0
 1:  subq.w #1,d0
-    bmi 3f
+    jmi 3f
 2:  tst.b (a0)+
-    bne 2b
-    bra 1b
+    jne 2b
+    jra 1b
 3:  move.b (a0)+,d0
-    beq 4f
+    jeq 4f
     move.b d0,(a1)+
-    bra 3b
+    jra 3b
 4:  rts
 name_first:
     .ascii "AMBER\0SLOW\0QUIET\0COPPER\0SECOND\0LATE\0PAPER\0BLUE\0"
@@ -271,31 +271,31 @@ open_shelf:
     mulu #20,d0
     lea memory_shelves,a0
     tst.b (a0,d0.w)
-    bne 1f
+    jne 1f
     lea m_nothing,a0
-    bra say
+    jra say
 1:  lea m_reading,a0
-    bsr busy
-    bsr same_disk
-    bne 9f
+    jbsr busy
+    jbsr same_disk
+    jne 9f
     lea memory_copy,a0
     moveq #0,d1
     move.b (a0,d5.w),d1
-    bsr shelf_track
-    bsr fetch_song
+    jbsr shelf_track
+    jbsr fetch_song
     tst.w d0
-    beq 2f
+    jeq 2f
     lea memory_copy,a0          | the newest is hurt: the one before it may not be
     moveq #1,d1
     sub.b (a0,d5.w),d1
-    bsr shelf_track
-    bsr fetch_song
+    jbsr shelf_track
+    jbsr fetch_song
 2:  move.w d5,-(sp)
     move.w d0,-(sp)
-    bsr opened
+    jbsr opened
     move.w (sp)+,d0
     movem.w (sp)+,d5
-    bne 9f
+    jne 9f
 | The song on the desk and shelf d5 now hold the same. Keeps d0.
 at_home:
     move.b d5,home_last
@@ -306,11 +306,11 @@ at_home:
 
 save_shelf:
     lea m_writing,a0
-    bsr busy
-    bsr same_disk
-    bne 9b
-    bsr our_disk
-    bne disk_gone
+    jbsr busy
+    jbsr same_disk
+    jne 9b
+    jbsr our_disk
+    jne disk_gone
     lea song_file,a0
     clr.l H_SUM(a0)
     addq.l #1,H_SERIAL(a0)
@@ -327,15 +327,15 @@ save_shelf:
     sub.b (a0,d5.w),d1
     andi.w #1,d1
     move.w d1,d4                | the copy we are about to write
-    bsr shelf_track
+    jbsr shelf_track
     move.w d0,d3
     moveq #SONG_TRACKS-1,d2
     lea song_file,a2
 2:  move.w d3,d0
     movea.l a2,a0
-    bsr track_write
+    jbsr track_write
     tst.w d0
-    bne save_failed
+    jne save_failed
     addq.w #1,d3
     lea 5632(a2),a2
     dbra d2,2b
@@ -360,18 +360,18 @@ save_shelf:
     dbra d0,3b
     movem.l song_header+H_TITLE,d0-d4
     movem.l d0-d4,(a3)
-    bsr write_memory
+    jbsr write_memory
     tst.w d0
-    bne 4f
+    jne 4f
     lea 24(sp),sp
-    bsr drive_off
-    bsr at_home
+    jbsr drive_off
+    jbsr at_home
     sf unsaved
     lea m_saved,a0
     cmpi.b #KEEPER_OFFER,keeper_state
-    bne say
+    jne say
     lea m_saved_draft,a0
-    bra say
+    jra say
 4:  movem.l (sp)+,d1-d4/a1
     movem.l d1-d4/a1,(a3)
     move.l (sp)+,(a2)
@@ -380,43 +380,43 @@ save_shelf:
     st panel_dirty
 save_failed:
     move.w d0,-(sp)
-    bsr disk_there
-    bne 5f
+    jbsr disk_there
+    jne 5f
     addq.l #2,sp
-    bra no_disk
-5:  bsr drive_off
+    jra no_disk
+5:  jbsr drive_off
     move.w (sp)+,d0
     lea m_protected,a0
     cmpi.w #2,d0
-    beq say
+    jeq say
     lea m_write_bad,a0
-    bra say
+    jra say
 
 | What we know of the shelves belongs to the disk it was read from. If another went in,
 | read that one's memory and ask again. Z set when nothing changed; otherwise it has spoken.
 same_disk:
-    bsr disk_there
-    bne 1f
+    jbsr disk_there
+    jne 1f
     lea m_no_disk,a0
-    bra 6f
+    jra 6f
 1:
     tst.b disk_changed
-    beq 9f
-    bsr our_disk
-    bne 8f
+    jeq 9f
+    jbsr our_disk
+    jne 8f
     move.b memory_side,-(sp)
     lea memory_end,a0
     moveq #MEMORY_SIZE/2-1,d0
 1:  move.w -(a0),-(sp)
     dbra d0,1b
-    bsr read_memory
+    jbsr read_memory
     sf disk_changed
     move.l memory_serial,d0     | the same one back, perhaps with its tab closed?
     cmp.l memory_serial-memory_block(sp),d0
-    bne 3f
+    jne 3f
     move.l memory_sum,d0
     cmp.l memory_sum-memory_block(sp),d0
-    bne 3f
+    jne 3f
     lea memory_block,a0         | then what was learned since stays
     moveq #MEMORY_SIZE/2-1,d0
 2:  move.w (sp)+,(a0)+
@@ -431,41 +431,41 @@ same_disk:
     addq.w #1,memory_nights
     addq.b #1,tastes_of
     st panel_dirty
-    bsr drive_off
+    jbsr drive_off
     lea m_other_disk,a0
     clr.b shelves_hurt
-    bra 7f
+    jra 7f
 8:  lea m_disk_gone,a0
 6:  move.l a0,-(sp)
-    bsr drive_off
+    jbsr drive_off
     movea.l (sp)+,a0
-7:  bsr say
+7:  jbsr say
     moveq #1,d0
 9:  rts
 disk_gone:
-    bsr drive_off
+    jbsr drive_off
     lea m_disk_gone,a0
-    bra say
+    jra say
 
 | Never write on somebody else's disk. Z set when the first factory song is where it belongs.
 our_disk:
     move.w #-1,head_cylinder
     move.w #FACTORY_TRACK,d0
     lea verify_buffer,a0
-    bsr track_read
+    jbsr track_read
     tst.w d0
-    bne 9f
+    jne 9f
     cmpi.l #0x50425331,verify_buffer
 9:  rts
 
 | The ending keeps the night without being asked. A protected disk is no fault.
 keep_night:
-    bsr same_disk
-    bne 1f
-    bsr our_disk
-    bne 1f
-    bsr write_memory
-1:  bra drive_off
+    jbsr same_disk
+    jne 1f
+    jbsr our_disk
+    jne 1f
+    jbsr write_memory
+1:  jra drive_off
 
 | ---- Memory: what the keeper learned, the shelves, the nights ----
 | Two tracks take turns. The one with the higher serial and a good sum wins.
@@ -481,31 +481,31 @@ read_memory:
     add.w d4,d0
     lea verify_buffer,a0
     move.w d5,-(sp)
-    bsr track_read
+    jbsr track_read
     move.w (sp)+,d5
     addq.w #1,d5
     tst.w d0
-    bne 4f
+    jne 4f
     lea verify_buffer,a0
     move.w #5632/4-1,d1
 21: tst.l (a0)+
-    bne 22f
+    jne 22f
     dbra d1,21b
     subq.w #1,d5                | never written
-    bra 4f
+    jra 4f
 22: lea verify_buffer,a0
     cmpi.l #MEMORY_MAGIC,(a0)
-    bne 4f
+    jne 4f
     moveq #0,d0
     move.w #5632/4-1,d1
 3:  add.l (a0)+,d0
     dbra d1,3b
     tst.l d0
-    bne 4f
+    jne 4f
     subq.w #1,d5
     move.l verify_buffer+8,d0
     cmp.l memory_serial,d0
-    bls 4f
+    jls 4f
     lea verify_buffer,a0
     lea memory_block,a1
     move.w #MEMORY_SIZE/2-1,d1
@@ -514,12 +514,12 @@ read_memory:
     move.b d4,memory_side
 4:  addq.w #1,d4
     cmpi.w #2,d4
-    bne 2b
+    jne 2b
     clr.b shelves_hurt
     tst.l memory_serial
-    bne 9f
+    jne 9f
     tst.w d5
-    bne make_list
+    jne make_list
 9:  rts
 
 | Both copies of the list are gone, but each song carries its name, its number and the count of
@@ -531,23 +531,23 @@ make_list:
 1:  moveq #0,d6                 | copy
     moveq #0,d7                 | count of the best copy so far
 2:  move.w d6,d1
-    bsr shelf_track
+    jbsr shelf_track
     lea verify_buffer,a0
     movem.l d5-d7,-(sp)
-    bsr track_read
+    jbsr track_read
     movem.l (sp)+,d5-d7
     tst.w d0
-    bne 5f
+    jne 5f
     lea verify_buffer,a3
     cmpi.l #0x50425331,(a3)
-    bne 5f
+    jne 5f
     cmpi.b #32,H_TITLE(a3)
-    bcs 5f
+    jcs 5f
     move.l H_STAMP(a3),d0
-    bne 3f
+    jne 3f
     move.l H_SERIAL(a3),d0      | an old file: how often it was saved
 3:  cmp.l d7,d0
-    bcs 5f
+    jcs 5f
     move.l d0,d7
     move.b #1,shelves_hurt
     lea memory_copy,a0
@@ -565,14 +565,14 @@ make_list:
 4:  move.l (a1)+,(a0)+
     dbra d0,4b
     cmp.l memory_serial,d7
-    bls 5f
+    jls 5f
     move.l d7,memory_serial
 5:  addq.w #1,d6
     cmpi.w #2,d6
-    bne 2b
+    jne 2b
     addq.w #1,d5
     cmpi.w #4,d5
-    bne 1b
+    jne 1b
     movem.l (sp)+,d4-d7/a3
     rts
 
@@ -602,11 +602,11 @@ write_memory:
     move.w d0,-(sp)
     addi.w #MEMORY_TRACK,d0
     lea song_store,a0
-    bsr track_write
+    jbsr track_write
     move.w (sp)+,d1
     move.l (sp)+,memory_sum
     tst.w d0
-    bne 8f
+    jne 8f
     move.b d1,memory_side
     move.l song_store+4,memory_sum
     rts
@@ -616,7 +616,7 @@ write_memory:
 | The bank stores offsets. Turn them into addresses once.
 bind_instruments:
     tst.b bank_bound
-    bne 9f
+    jne 9f
     st bank_bound
     lea sample_bank,a0
     lea instruments,a1

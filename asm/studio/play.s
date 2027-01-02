@@ -74,11 +74,11 @@ play_init:
     lea C_SIZE(a0),a0
     addq.w #1,d0
     cmpi.w #4,d0
-    bne 2b
+    jne 2b
     move.w #0x00ff,ADKCON(a5)   | no voice modulates another
     bset #1,CIAA_PRA            | open the low-pass filter (power light dims)
     move.w #125,d0
-    bsr set_tempo
+    jbsr set_tempo
     move.b #0x11,CIAB_CRA
     move.b #0x83,CIAB_ICR
     move.w #0xa000,INTENA(a5)
@@ -101,11 +101,11 @@ music_interrupt:
     lea CUSTOM,a5
     move.b CIAB_ICR,d7
     btst #1,d7
-    beq 1f
-    bsr voice_stage
+    jeq 1f
+    jbsr voice_stage
 1:  btst #0,d7
-    beq 2f
-    bsr music_tick
+    jeq 2f
+    jbsr music_tick
 2:  move.w #0x2000,INTREQ(a5)
     move.w #0x2000,INTREQ(a5)
     movem.l (sp)+,d0-d7/a0-a6
@@ -115,16 +115,16 @@ music_interrupt:
 voice_stage:
     move.w voice_mask,d0
     tst.b voice_step
-    bne 1f
+    jne 1f
     ori.w #0x8000,d0
     move.w d0,DMACON(a5)
     move.b #1,voice_step
-    bra start_timer_b
+    jra start_timer_b
 1:  lea channels,a0
     moveq #3,d1
 2:  move.w C_BIT(a0),d2
     and.w d0,d2
-    beq 3f
+    jeq 3f
     move.w C_REGS(a0),d2
     move.l C_LOOP(a0),(a5,d2.w)
     move.w C_LOOPLEN(a0),4(a5,d2.w)
@@ -154,59 +154,59 @@ voices_on_time:
     move.w d0,d2
     lsr.w #8,d2
     cmp.b d1,d2
-    bne 1b                      | the low byte ran out in between
+    jne 1b                      | the low byte ran out in between
     add.w #VOICE_START,d0
     sub.w tick_from,d0
     cmpi.w #VOICE_GAP,d0
-    bge timer_b
-    bra start_timer_b
+    jge timer_b
+    jra start_timer_b
 
 music_tick:
     move.w tick_latch,tick_from
     clr.w trigger_mask
-    bsr jam_watch
+    jbsr jam_watch
     tst.b playing
-    beq at_rest
+    jeq at_rest
     addq.b #1,tick
     move.b tick,d0
     cmp.b song_speed,d0
-    bcs effects_only
+    jcs effects_only
     clr.b tick
-    bsr advance_row
+    jbsr advance_row
     tst.b playing
-    beq jam_only
+    jeq jam_only
     | a3 = row cells
-    bsr pattern_address
+    jbsr pattern_address
     move.w play_row,d0
     lsl.w #4,d0
     lea (a0,d0.w),a3
     lea channels,a4
     moveq #3,d6
-1:  bsr read_cell
+1:  jbsr read_cell
     addq.l #4,a3
     lea C_SIZE(a4),a4
     dbra d6,1b
     addq.w #1,row_count
-    bra jam_only
+    jra jam_only
 effects_only:
     lea channels,a4
     moveq #3,d6
-1:  bsr run_effect
+1:  jbsr run_effect
     lea C_SIZE(a4),a4
     dbra d6,1b
-    bra jam_only
+    jra jam_only
 at_rest:                        | no song, but a note struck by hand still takes its shape
     lea channels,a4
     moveq #3,d6
 1:  tst.b C_LIVE(a4)
-    beq 2f
-    bsr send_voice
+    jeq 2f
+    jbsr send_voice
 2:  lea C_SIZE(a4),a4
     dbra d6,1b
 jam_only:
     | A note struck by hand uses the same path as the song.
     tst.b jam_note
-    beq 2f
+    jeq 2f
     move.w jam_channel,d0
     mulu #C_SIZE,d0
     lea channels,a4
@@ -219,17 +219,17 @@ jam_only:
     clr.w C_FX(a4)
     move.b C_MUTE(a4),-(sp)
     clr.b C_MUTE(a4)
-    bsr strike
-    bsr send_voice
+    jbsr strike
+    jbsr send_voice
     move.b (sp)+,C_MUTE(a4)
     move.l a4,jam_voice
     move.b jam_source,jam_key
     clr.w jam_age
 2:  move.w trigger_mask,d0
-    beq 3f
+    jeq 3f
     move.w d0,voice_mask
     clr.b voice_step
-    bsr voices_on_time
+    jbsr voices_on_time
 3:  rts
 
 | A note struck by hand ends when its key does, or a click its button; a sample without an end
@@ -239,35 +239,35 @@ jam_only:
 jam_watch:
     moveq #0,d0
     move.b jam_key,d0           | raw key plus one
-    beq 9f
+    jeq 9f
     movea.l jam_voice,a4
     addq.w #1,jam_age
     cmpi.w #1,C_LOOPLEN(a4)
-    bls 7f                      | it ends by itself
+    jls 7f                      | it ends by itself
     cmpi.w #12,jam_age
-    bcs 9f
+    jcs 9f
     cmpi.b #JAM_TRY,d0
-    bcs 1f
-    bne 2f
+    jcs 1f
+    jne 2f
     movea.l C_SHAPE(a4),a1
     moveq #32,d0
     tst.b S_RISE(a1)
-    beq 11f
+    jeq 11f
     moveq #120,d0               | a slow start has to arrive
 11: cmp.w jam_age,d0
-    bhi 9f
-    bra 3f
+    jhi 9f
+    jra 3f
 1:  lea key_held-1,a1
     tst.b (a1,d0.w)
-    bne 9f
-    bra 3f
+    jne 9f
+    jra 3f
 2:  btst #0,mouse_buttons
-    bne 9f
+    jne 9f
 3:  move.b #8,C_LET(a4)
 8:  clr.b jam_key
 9:  rts
 7:  tst.b C_LIVE(a4)
-    beq 8b
+    jeq 8b
     rts
 
 | Which pattern is under the needle? a0 = its cells. Keeps d0-d1 free.
@@ -288,60 +288,60 @@ read_cell:
     move.w 2(a3),C_FX(a4)
     move.b 2(a3),d2
     cmpi.b #3,d2
-    beq 1f
+    jeq 1f
     cmpi.b #5,d2
-    bne 3f
+    jne 3f
 1:  tst.b d1                    | slides keep the voice and aim at the new note
-    beq 2f
-    bsr instrument_volume
+    jeq 2f
+    jbsr instrument_volume
 2:  tst.b d0
-    beq 4f
+    jeq 4f
     cmpi.b #NOTE_OFF,d0
-    beq 3f
-    bsr period_of
+    jeq 3f
+    jbsr period_of
     move.w d2,C_TARGET(a4)
     move.b d0,C_NOTE(a4)
-    bra 4f
-3:  bsr strike
+    jra 4f
+3:  jbsr strike
 4:  move.b C_FX(a4),d2
     move.b C_PARAM(a4),d3
     cmpi.b #0xc,d2
-    bne 5f
+    jne 5f
     moveq #0,d4
     move.b d3,d4
     cmpi.w #64,d4
-    bls 41f
+    jls 41f
     moveq #64,d4
 41: move.w d4,C_VOLUME(a4)
-    bra send_voice
+    jra send_voice
 5:  cmpi.b #0xf,d2
-    bne 6f
+    jne 6f
     tst.b d3
-    beq send_voice
+    jeq send_voice
     cmpi.b #32,d3
-    bcc 51f
+    jcc 51f
     move.b d3,song_speed
-    bra send_voice
+    jra send_voice
 51: moveq #0,d0
     move.b d3,d0
-    bsr set_tempo
-    bra send_voice
+    jbsr set_tempo
+    jra send_voice
 6:  cmpi.b #0xd,d2
-    bne 7f
+    jne 7f
     st pattern_break
-    bra send_voice
+    jra send_voice
 7:  cmpi.b #3,d2
-    bne 8f
+    jne 8f
     tst.b d3
-    beq send_voice
+    jeq send_voice
     move.b d3,C_SLIDE(a4)
-    bra send_voice
+    jra send_voice
 8:  cmpi.b #4,d2
-    bne 9f
+    jne 9f
     tst.b d3
-    beq send_voice
+    jeq send_voice
     move.b d3,C_VIB(a4)
-9:  bra send_voice
+9:  jra send_voice
 
 | d1 = instrument: set its stored volume and remember it. Keeps d0.
 instrument_volume:
@@ -365,27 +365,27 @@ period_of:
 | d0 = note or 0, d1 = instrument or 0.
 strike:
     tst.b d1
-    beq 1f
-    bsr instrument_volume
+    jeq 1f
+    jbsr instrument_volume
 1:  tst.b d0
-    beq 9f
+    jeq 9f
     cmpi.b #NOTE_OFF,d0
-    bne 2f
+    jne 2f
     clr.w C_VOLUME(a4)
     clr.b C_LIVE(a4)
     rts
 2:  move.b d0,C_NOTE(a4)
-    bsr period_of
+    jbsr period_of
     move.w d2,C_PERIOD(a4)
     move.w d2,C_TARGET(a4)
     clr.b C_VIBPOS(a4)
     clr.b C_LET(a4)
     cmpa.l jam_voice,a4
-    bne 21f
+    jne 21f
     clr.b jam_key               | the voice belongs to this note now
 21: moveq #0,d2
     move.b C_INS(a4),d2
-    beq 9f
+    jeq 9f
     subq.w #1,d2
     move.w d2,d3
     lsl.w #3,d3
@@ -396,31 +396,31 @@ strike:
     clr.b C_WOBBLE(a4)
     move.w #FULL,C_ENV(a4)
     tst.b S_RISE(a1)
-    beq 22f
+    jeq 22f
     clr.w C_ENV(a4)
 22: mulu #I_SIZE,d2
     lea instruments,a1
     adda.l d2,a1
     tst.w I_WORDS(a1)
-    beq 9f
+    jeq 9f
     move.l I_START(a1),d2
     move.w I_WORDS(a1),d3
     cmpi.b #9,C_FX(a4)          | start part way into the sample
-    beq 23f
+    jeq 23f
     move.l a1,-(sp)
     movea.l C_SHAPE(a4),a1
     moveq #0,d4
     move.b S_FROM(a1),d4
     movea.l (sp)+,a1
-    beq 3f
+    jeq 3f
     mulu d3,d4
     lsr.l #4,d4
-    bra 24f
+    jra 24f
 23: moveq #0,d4
     move.b C_PARAM(a4),d4
     lsl.w #7,d4
 24: cmp.w d3,d4
-    bcc 3f
+    jcc 3f
     sub.w d4,d3
     ext.l d4
     add.l d4,d4
@@ -437,7 +437,7 @@ strike:
     add.l d4,d2
     move.w I_LOOPWORDS(a1),d3
     cmpi.w #1,d3
-    bhi 4f
+    jhi 4f
     move.l #silence,d2          | one-shot: rest on a silent word
     moveq #1,d3
 4:  move.l d2,C_LOOP(a4)
@@ -459,12 +459,12 @@ send_period:                    | d3 = period to use this tick
     move.w C_VOLUME(a4),d4
     movea.l C_SHAPE(a4),a1
     tst.l (a1)
-    bne 3f
+    jne 3f
 1:  move.b C_LET(a4),d2         | let go: eight ticks to silence
-    beq 2f
+    jeq 2f
     subq.b #1,d2
     move.b d2,C_LET(a4)
-    bne 11f
+    jne 11f
     clr.w C_VOLUME(a4)
     clr.b C_LIVE(a4)
 11: ext.w d2
@@ -475,22 +475,22 @@ send_period:                    | d3 = period to use this tick
     move.w d3,6(a5,d2.w)
     move.w d4,C_OUTVOL(a4)
     tst.b C_MUTE(a4)
-    beq 21f
+    jeq 21f
     cmpa.l jam_voice,a4         | a hand is heard on a muted voice too
-    bne 20f
+    jne 20f
     tst.b jam_key
-    bne 21f
+    jne 21f
 20: moveq #0,d4
 21: move.w d4,8(a5,d2.w)
     rts
 3:  move.b S_TUNE(a1),d2        | an eighth of a half step is one part in 139
-    beq 4f
+    jeq 4f
     ext.w d2
     muls d3,d2
     divs #139,d2
     sub.w d2,d3
 4:  move.b S_WOBBLE(a1),d2
-    beq 5f
+    jeq 5f
     ext.w d2
     addi.b #20,C_WOBBLE(a4)
     moveq #0,d5
@@ -505,32 +505,32 @@ send_period:                    | d3 = period to use this tick
     swap d5
     add.w d5,d3
 5:  cmpi.w #113,d3              | Paula cannot fetch faster
-    bcc 51f
+    jcc 51f
     moveq #113,d3
 51: move.w C_ENV(a4),d5
     moveq #0,d2
     tst.b C_FADING(a4)
-    bne 6f
+    jne 6f
     move.b S_RISE(a1),d2
-    beq 52f
+    jeq 52f
     add.w d2,d2
     add.w rise_steps(pc,d2.w),d5
     cmpi.w #FULL,d5
-    bcs 7f
+    jcs 7f
 52: move.w #FULL,d5
     st C_FADING(a4)
-    bra 7f
+    jra 7f
 6:  move.b S_FADE(a1),d2
-    beq 7f
+    jeq 7f
     add.w d2,d2
     sub.w fade_steps(pc,d2.w),d5
-    bcc 7f
+    jcc 7f
     moveq #0,d5
 7:  move.w d5,C_ENV(a4)
     mulu d5,d4
     lsl.l #2,d4                 | FULL is a quarter of 65536
     swap d4
-    bra 1b
+    jra 1b
 | What is added or taken each tick, so that 9 is about two seconds, or an eighth of one.
 rise_steps: .word 0,8192,4096,2048,1365,820,512,328,218,149
 fade_steps: .word 0,82,117,164,234,341,512,819,1365,2730
@@ -541,7 +541,7 @@ run_effect:
     moveq #0,d1
     move.b C_PARAM(a4),d1
     cmpi.w #15,d0
-    bhi send_voice
+    jhi send_voice
     add.w d0,d0
     move.w effect_table(pc,d0.w),d0
     jmp effect_table(pc,d0.w)
@@ -553,59 +553,59 @@ effect_table:
 
 fx_arp:
     tst.b d1
-    beq send_voice
+    jeq send_voice
     moveq #0,d2
     move.b tick,d2
     divu #3,d2
     swap d2
     tst.w d2
-    beq send_voice
+    jeq send_voice
     cmpi.w #1,d2
-    bne 1f
+    jne 1f
     lsr.w #4,d1
 1:  andi.w #15,d1
     moveq #0,d0
     move.b C_NOTE(a4),d0
     add.w d1,d0
     cmpi.w #36,d0
-    bls 2f
+    jls 2f
     moveq #36,d0
-2:  bsr period_of
+2:  jbsr period_of
     move.w d2,d3
-    bra send_period
+    jra send_period
 fx_up:
     sub.w d1,C_PERIOD(a4)
     cmpi.w #113,C_PERIOD(a4)
-    bge send_voice
+    jge send_voice
     move.w #113,C_PERIOD(a4)
-    bra send_voice
+    jra send_voice
 fx_down:
     add.w d1,C_PERIOD(a4)
     cmpi.w #856,C_PERIOD(a4)
-    ble send_voice
+    jle send_voice
     move.w #856,C_PERIOD(a4)
-    bra send_voice
+    jra send_voice
 fx_tone_slide:
-    bsr slide_volume
+    jbsr slide_volume
 fx_tone:
     moveq #0,d1
     move.b C_SLIDE(a4),d1
     move.w C_TARGET(a4),d2
     cmp.w C_PERIOD(a4),d2
-    beq send_voice
-    bgt 1f
+    jeq send_voice
+    jgt 1f
     sub.w d1,C_PERIOD(a4)
     cmp.w C_PERIOD(a4),d2
-    blt send_voice
+    jlt send_voice
     move.w d2,C_PERIOD(a4)
-    bra send_voice
+    jra send_voice
 1:  add.w d1,C_PERIOD(a4)
     cmp.w C_PERIOD(a4),d2
-    bgt send_voice
+    jgt send_voice
     move.w d2,C_PERIOD(a4)
-    bra send_voice
+    jra send_voice
 fx_vib_slide:
-    bsr slide_volume
+    jbsr slide_volume
 fx_vib:
     moveq #0,d1
     move.b C_VIB(a4),d1
@@ -622,22 +622,22 @@ fx_vib:
     muls d1,d3
     asr.w #6,d3
     add.w C_PERIOD(a4),d3
-    bra send_period
+    jra send_period
 fx_volume:
-    bsr slide_volume
-    bra send_voice
+    jbsr slide_volume
+    jra send_voice
 slide_volume:
     move.w d1,d2
     lsr.w #4,d2
-    bne 1f
+    jne 1f
     andi.w #15,d1
     sub.w d1,C_VOLUME(a4)
-    bcc 2f
+    jcc 2f
     clr.w C_VOLUME(a4)
     rts
 1:  add.w d2,C_VOLUME(a4)
     cmpi.w #64,C_VOLUME(a4)
-    bls 2f
+    jls 2f
     move.w #64,C_VOLUME(a4)
 2:  rts
 | E9x strike again every x ticks, ECx cut at tick x.
@@ -646,52 +646,52 @@ fx_extra:
     andi.w #15,d1
     lsr.w #4,d2
     cmpi.w #9,d2
-    beq 1f
+    jeq 1f
     cmpi.w #12,d2
-    bne send_voice
+    jne send_voice
     cmp.b tick,d1
-    bne send_voice
+    jne send_voice
     clr.w C_VOLUME(a4)
-    bra send_voice
+    jra send_voice
 1:  tst.w d1
-    beq send_voice
+    jeq send_voice
     moveq #0,d2
     move.b tick,d2
     divu d1,d2
     swap d2
     tst.w d2
-    bne send_voice
+    jne send_voice
     moveq #0,d0
     moveq #0,d1
     move.b C_NOTE(a4),d0
-    bsr strike
-    bra send_voice
+    jbsr strike
+    jra send_voice
 
 | Move the needle one row. Patterns only change here, on the beat.
 advance_row:
     move.w play_row,d0
     addq.w #1,d0
     tst.b pattern_break
-    beq 1f
+    jeq 1f
     moveq #ROWS,d0
     sf pattern_break
 1:  tst.b fresh_start
-    beq 2f
+    jeq 2f
     move.w start_row,d0
     sf fresh_start
 2:  cmpi.w #ROWS,d0
-    bcs 5f
+    jcs 5f
     moveq #0,d0
     cmpi.b #PLAY_SONG,playing
-    bne 3f
+    jne 3f
     move.w song_place,d1        | song order
     addq.w #1,d1
     cmp.w song_length,d1
-    bcs 21f
+    jcs 21f
     moveq #0,d1
     st song_ended
     tst.b play_once
-    beq 21f
+    jeq 21f
     clr.b playing
     move.w #15,DMACON(a5)
     lea channels,a1             | the lanterns settle on the water
@@ -705,12 +705,12 @@ advance_row:
 21: move.w d1,song_place
     lea song_order,a1
     move.b (a1,d1.w),play_pattern
-    bra 5f
+    jra 5f
 3:  cmpi.b #PLAY_PLACE,playing  | A, the draft, B: hear it where it would live
-    bne 5f
+    jne 5f
     addq.b #1,place_step
     cmpi.b #3,place_step
-    bcs 31f
+    jcs 31f
     clr.b place_step
 31: moveq #0,d1
     move.b place_step,d1
@@ -719,9 +719,9 @@ advance_row:
 5:  move.w d0,play_row
     | The A and B switch waits for the next bar line.
     andi.w #15,d0
-    bne 9f
+    jne 9f
     tst.b switch_wanted
-    beq 9f
+    jeq 9f
     move.b switch_to,play_pattern
     sf switch_wanted
     addq.b #1,switch_count
@@ -771,7 +771,7 @@ play_stop:
 | d0 = note, d1 = instrument, d2 = channel. jam_from says what holds it, or 0 for a short try.
 play_note:
     move.b jam_from,jam_source
-    bne 1f
+    jne 1f
     move.b #JAM_TRY,jam_source
 1:  clr.b jam_from
     move.w d2,jam_channel
@@ -786,9 +786,9 @@ follow_voices:
     moveq #0,d6                 | total
 1:  moveq #0,d5
     tst.b C_LIVE(a4)
-    beq 8f
+    jeq 8f
     move.w C_OUTPER(a4),d0
-    beq 8f
+    jeq 8f
     move.l #70938,d1            | bytes a voice reads in one PAL frame, times the period
     divu d0,d1
     andi.l #0xffff,d1
@@ -800,36 +800,36 @@ follow_voices:
     lsr.w #4,d1
     moveq #0,d3
     moveq #15,d4
-    bsr scope_limit
+    jbsr scope_limit
     tst.b C_LIVE(a4)
-    beq 8f
+    jeq 8f
 2:  cmpa.l a1,a0
-    bcc 3f
+    jcc 3f
     move.b (a0),d0
-    bpl 21f
+    jpl 21f
     neg.b d0
 21: cmp.b d0,d3
-    bcc 22f
+    jcc 22f
     move.b d0,d3
 22: adda.w d1,a0
     dbra d4,2b
 3:  move.l d2,d0
     cmp.l a1,d0
-    bcs 5f
+    jcs 5f
     | Past the end: into the loop, or silence.
     cmpi.w #1,C_LOOPLEN(a4)
-    bhi 4f
+    jhi 4f
     clr.b C_LIVE(a4)
-    bra 6f
+    jra 6f
 4:  move.l C_LOOP(a4),d1
     moveq #0,d4
     move.w C_LOOPLEN(a4),d4
     add.l d4,d4
 41: sub.l d4,d0
     cmp.l a1,d0
-    bcc 41b
+    jcc 41b
     cmp.l d1,d0
-    bcc 5f
+    jcc 5f
     move.l d1,d0
 5:  lsl.l #8,d0
     move.l d0,C_SCOPE(a4)
@@ -837,11 +837,11 @@ follow_voices:
     mulu C_OUTVOL(a4),d3
     lsr.w #7,d3
     tst.b C_MUTE(a4)
-    bne 8f
+    jne 8f
     move.w d3,d5
 8:  move.w C_LEVEL(a4),d0       | fast up, slow down
     cmp.w d0,d5
-    bcc 9f
+    jcc 9f
     sub.w d0,d5
     asr.w #2,d5
     add.w d0,d5
@@ -858,7 +858,7 @@ scope_limit:
     moveq #0,d0
     move.w C_LOOPLEN(a4),d0
     cmpi.w #1,d0
-    bhi 1f
+    jhi 1f
     movea.l C_START(a4),a1
     move.w C_LENGTH(a4),d0
 1:  adda.l d0,a1

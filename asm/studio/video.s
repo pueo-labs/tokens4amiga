@@ -11,7 +11,7 @@
 blit_wait:
     tst.b DMACONR(a5)
 1:  btst #6,DMACONR(a5)
-    bne 1b
+    jne 1b
     rts
 
 | Emit a wait. d0 = display line 0..255, d1 = horizontal position. Keeps d0.
@@ -19,9 +19,9 @@ cop_wait:
     move.w d0,-(sp)
     addi.w #SCREEN_TOP,d0
     cmpi.w #256,d0
-    bcs 1f
+    jcs 1f
     tst.b cop_low
-    bne 1f
+    jne 1f
     st cop_low
     move.l #0xffdffffe,(a1)+    | step over the 8-bit line counter
 1:  lsl.w #8,d0
@@ -60,7 +60,7 @@ cop_begin:
     move.w #SPR0PT,d2
     moveq #7,d4
 1:  move.l (a0)+,d3
-    bsr cop_pointer
+    jbsr cop_pointer
     dbra d4,1b
     CMOVE COLOR,0x0000
     CMOVE DIWSTRT,0x2c81
@@ -83,7 +83,7 @@ cop_scene:
     add.l d0,d3
     move.w #BPL1PT,d2
     moveq #3,d4
-1:  bsr cop_pointer
+1:  jbsr cop_pointer
     addi.l #44,d3
     dbra d4,1b
     CMOVE DDFSTRT,0x0030
@@ -95,7 +95,7 @@ cop_scene:
     move.w #COLOR+2,d2
     moveq #14,d4
 2:  move.w (a0)+,d3
-    bsr cop_fade_colour
+    jbsr cop_fade_colour
     addq.w #2,d2
     dbra d4,2b
     CMOVE BPLCON0,0x4200
@@ -103,39 +103,39 @@ cop_scene:
     move.w d6,d0                | display line
 sky_line:
     moveq #7,d1
-    bsr cop_wait
+    jbsr cop_wait
     lea sky_colours,a0
     move.w d4,d3
     add.w d3,d3
     move.w (a0,d3.w),d3
     move.w #COLOR,d2
-    bsr cop_fade_colour
+    jbsr cop_fade_colour
     tst.b scene_logo
-    beq 3f
+    jeq 3f
     move.w d4,d3
     subi.w #LOGO_Y,d3
     cmpi.w #LOGO_H,d3
-    bcc 3f
+    jcc 3f
     add.w d3,d3
     lea logo_colours,a0
     move.w (a0,d3.w),d3
     move.w #COLOR+24,d2
-    bsr cop_fade_colour
+    jbsr cop_fade_colour
 3:  addq.w #1,d4
     addq.w #1,d0
     cmpi.w #150,d4
-    bcs sky_line
+    jcs sky_line
     | After row 149 is fetched the pointer turns round and climbs back up.
     subq.w #1,d0
     CMOVE BPL1MOD,-ART_ROW-FETCH
     CMOVE BPL2MOD,-ART_ROW-FETCH
     move.w #0xd9,d1
-    bsr cop_wait
+    jbsr cop_wait
     lea deep_palette+2,a0       | the same colours under water
     move.w #COLOR+2,d2
     moveq #14,d4
 4:  move.w (a0)+,d3
-    bsr cop_fade_colour
+    jbsr cop_fade_colour
     addq.w #2,d2
     dbra d4,4b
     addq.w #1,d0
@@ -143,20 +143,20 @@ sky_line:
     moveq #0,d4
 water_line:
     tst.w d4
-    beq 5f
+    jeq 5f
     moveq #7,d1
-    bsr cop_wait
+    jbsr cop_wait
 5:  lea water_colours,a0
     move.w d4,d3
     tst.b scene_logo
-    bne 51f
+    jne 51f
     move.w d3,d1                | the short strip uses every fourth shade
     add.w d1,d1
     add.w d1,d3
 51: add.w d3,d3
     move.w (a0,d3.w),d3
     move.w #COLOR,d2
-    bsr cop_fade_colour
+    jbsr cop_fade_colour
     move.w #BPLCON1,(a1)+
     move.l a1,(a4)+
     move.w #0x0088,(a1)+
@@ -172,13 +172,13 @@ water_line:
     addq.w #1,d0
     addq.w #1,d4
     cmp.w scene_water,d4
-    bcs water_line
+    jcs water_line
     rts
 
 | Blanking between two kinds of screen. d0 = display line.
 cop_gap:
     moveq #7,d1
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE BPLCON0,0x0200
     CMOVE BPLCON1,0x0000
     CMOVE DDFSTRT,0x003c
@@ -188,7 +188,7 @@ cop_gap:
 cop_end:
     move.w #256,d0
     moveq #7,d1
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0000
     move.l #0xfffffffe,(a1)+
     move.l #0xfffffffe,(a1)+
@@ -197,7 +197,7 @@ cop_end:
 
 | Show list a0 from the next frame.
 cop_show:
-    bsr frame_sync
+    jbsr frame_sync
     move.l a0,COP1LC(a5)
     move.w d0,COPJMP1(a5)
     move.w #0x83e0,DMACON(a5)   | master, planes, copper, blitter, sprites
@@ -213,7 +213,7 @@ fade_scene:
     lea fade_list,a2
     moveq #15,d5
 1:  move.l (a2)+,d1
-    beq 9f
+    jeq 9f
     movea.l d1,a0
     move.w (a2)+,d2
     move.w d2,d3
@@ -228,7 +228,7 @@ fade_scene:
     lsr.w #4,d2
     move.b (a3,d2.w),(a0)+
     move.b d0,(a0)
-    bra 1b
+    jra 1b
 9:  movem.l (sp)+,d2-d5/a2-a3
     rts
 
@@ -244,10 +244,10 @@ build_tables:
     move.b d0,(a0)+
     addq.w #1,d2
     cmpi.w #16,d2
-    bne 2b
+    jne 2b
     addq.w #1,d1
     cmpi.w #17,d1
-    bne 1b
+    jne 1b
     rts
 
 | Slide each water line. Loudness enters at the horizon and rolls toward the viewer, so
@@ -260,7 +260,7 @@ ripple_water:
     lea wave_ring,a0
     move.w loudness,d1
     cmpi.w #160,d1
-    bls 1f
+    jls 1f
     move.w #160,d1
 1:  lsr.w #2,d1
     move.b d1,(a0,d0.w)
@@ -269,7 +269,7 @@ ripple_water:
     lea ripple_double,a3
     move.w scene_water,d7
     subq.w #1,d7
-    bmi 9f
+    jmi 9f
     addq.b #3,wave_phase
     moveq #0,d6
     move.b wave_phase,d6
@@ -298,10 +298,10 @@ ripple_water:
     andi.w #255,d6
     swap d6
     addq.w #8,d3
-    bpl 3f
+    jpl 3f
     moveq #0,d3
 3:  cmpi.w #15,d3
-    bls 4f
+    jls 4f
     moveq #15,d3
 4:  movea.l (a4)+,a2
     move.b (a3,d3.w),1(a2)
@@ -314,7 +314,7 @@ ripple_double:
 | Copy a saved block of the scene back. a0 = source, d0 = art byte offset,
 | d1 = words wide, d2 = rows. Four planes are interleaved, so one blit does it all.
 blit_block:
-    bsr blit_wait
+    jbsr blit_wait
     move.l #scene_art,d3
     add.l d0,d3
     move.l #0x09f00000,BLTCON0(a5)
@@ -340,9 +340,9 @@ show_span:
     moveq #0,d6
 1:  lea span_bridged,a0
     cmp.w d7,d6
-    bcs 2f
+    jcs 2f
     lea span_plain,a0
-2:  bsr blit_wait
+2:  jbsr blit_wait
     move.w d6,d0
     add.w d0,d0
     adda.w d0,a0
@@ -358,14 +358,14 @@ show_span:
     move.w #SPAN_H*4*64+1,BLTSIZE(a5)
     addq.w #1,d6
     cmpi.w #SPAN_BYTES/2,d6
-    bcs 1b
-    bsr blit_wait
+    jcs 1b
+    jbsr blit_wait
     movem.l (sp)+,d2-d7
     rts
 
 | Clear d1 rows of d0 bytes at a0 in a screen 80 bytes wide.
 blit_clear:
-    bsr blit_wait
+    jbsr blit_wait
     move.l #0x01000000,BLTCON0(a5)
     move.l a0,BLTDPT(a5)
     move.w #80,d2
@@ -394,20 +394,20 @@ sprites_init:
     moveq #LANTERN_H+MIRROR_H-1,d0
 2:  movem.w (a0)+,d2-d3         | body, core
     btst #0,d1
-    bne 23f
+    jne 23f
     move.w d2,(a1)+
     move.w d3,(a1)+
-    bra 24f
+    jra 24f
 23: move.w d3,(a1)+
     move.w d2,(a1)+
 24: cmpi.w #MIRROR_H,d0
-    bne 25f
+    jne 25f
     addq.l #4,a1                | control words of the reflection
 25: dbra d0,2b
     clr.l (a1)+
     addq.w #1,d1
     cmpi.w #4,d1
-    bne 1b
+    jne 1b
     lea pointer_sprite+4,a1
     lea pointer_image,a0
     moveq #10,d0
@@ -427,13 +427,13 @@ sprite_place:
     add.w d1,d2
     moveq #0,d3
     lsr.w #1,d0
-    bcc 1f
+    jcc 1f
     bset #0,d3
 1:  btst #8,d1
-    beq 2f
+    jeq 2f
     bset #2,d3
 2:  btst #8,d2
-    beq 3f
+    jeq 3f
     bset #1,d3
 3:  move.b d1,(a0)
     move.b d0,1(a0)
@@ -450,7 +450,7 @@ move_lanterns:
 1:  moveq #0,d4
     move.b C_NOTE(a4),d4        | 1..36
     tst.b C_LIVE(a4)
-    bne 2f
+    jne 2f
     moveq #0,d4
 2:  mulu lantern_range,d4
     lsr.w #5,d4
@@ -484,30 +484,30 @@ move_lanterns:
     sub.w d5,d1
     moveq #LANTERN_H,d2
     movea.l a3,a0
-    bsr sprite_place
+    jbsr sprite_place
     | the reflection sits at half the height, and sways with the water
     move.w (sp)+,d0
     move.w loudness,d2
     lsr.w #6,d2
     btst #2,frame_count+1
-    beq 3f
+    jeq 3f
     neg.w d2
 3:  add.w d2,d0
     move.w horizon_line,d1
     addq.w #2,d1
     lsr.w #1,d5
     cmp.w mirror_limit,d5
-    bls 4f
+    jls 4f
     move.w mirror_limit,d5
 4:  add.w d5,d1
     moveq #MIRROR_H,d2
     lea 4+LANTERN_H*4(a3),a0
-    bsr sprite_place
+    jbsr sprite_place
     | brightness
     move.w C_LEVEL(a4),d0
     lsr.w #3,d0
     cmpi.w #3,d0
-    bls 5f
+    jls 5f
     moveq #3,d0
 5:  move.b d0,2(a2)
     addq.l #4,a2
@@ -515,7 +515,7 @@ move_lanterns:
     lea C_SIZE(a4),a4
     addq.w #1,d7
     cmpi.w #4,d7
-    bne 1b
+    jne 1b
     | Colours go straight to the registers. Voice 1 shares its pair with the pointer.
     lea lantern_state,a2
     lea lantern_colours,a0

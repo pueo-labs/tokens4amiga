@@ -12,29 +12,29 @@ find_scope:
     move.w d2,scope_left
     move.w d2,scope_right
     move.b mark_kind,d3
-    beq 3f
+    jeq 3f
     subq.b #1,d3
-    beq 1f
+    jeq 1f
     move.w mark_voice,scope_left
     move.w mark_voice,scope_right
     subq.b #1,d3
-    beq 4f
+    jeq 4f
     clr.w scope_left
     move.w #3,scope_right
-    bra 4f
+    jra 4f
 1:  cmp.w mark_row,d1           | from the anchor to the cursor, whichever comes first
-    bcs 11f
+    jcs 11f
     move.w mark_row,scope_top
-    bra 12f
+    jra 12f
 11: move.w mark_row,scope_bottom
 12: cmp.w mark_voice,d2
-    bcs 13f
+    jcs 13f
     move.w mark_voice,scope_left
-    bra 9f
+    jra 9f
 13: move.w mark_voice,scope_right
-    bra 9f
+    jra 9f
 3:  tst.w d0
-    beq 9f
+    jeq 9f
 4:  clr.w scope_top
     move.w #ROWS-1,scope_bottom
 9:  movem.l (sp)+,d0-d3
@@ -43,7 +43,7 @@ find_scope:
 | Call a4 for each cell of the scope, with a0 = the cell. It may use d0-d2 and a0-a1.
 each_cell:
     movem.l d3-d5/a2-a3,-(sp)
-    bsr pattern_address
+    jbsr pattern_address
     move.w scope_top,d3
     move.w d3,d4
     lsl.w #4,d4
@@ -55,63 +55,63 @@ each_cell:
     jsr (a4)
     addq.w #1,d5
     cmp.w scope_right,d5
-    bls 2b
+    jls 2b
     lea 16(a2),a2
     addq.w #1,d3
     cmp.w scope_bottom,d3
-    bls 1b
+    jls 1b
     movem.l (sp)+,d3-d5/a2-a3
     rts
 
 | ---- Marking ----
 mark_block:                     | CTRL B: start here, or stop
     tst.b mark_kind
-    bne unmark
+    jne unmark
     tst.b playing
-    bne stop_first
+    jne stop_first
     move.w edit_row,mark_row
     move.w edit_voice,mark_voice
     move.b #1,mark_kind
-    bsr draw_cursor
+    jbsr draw_cursor
     lea m_marking,a0
-    bra say
+    jra say
 unmark:
     sf mark_kind
-    bsr draw_cursor
+    jbsr draw_cursor
     lea m_unmarked,a0
-    bra say
+    jra say
 mark_all:                       | CTRL A: this voice, then all of them
     lea m_mark_voice,a0
     moveq #2,d0
     cmp.b mark_kind,d0
-    bne 1f
+    jne 1f
     addq.b #1,d0
     lea m_mark_all,a0
 1:  move.b d0,mark_kind
     move.w edit_voice,mark_voice
     move.l a0,-(sp)
-    bsr draw_cursor
+    jbsr draw_cursor
     movea.l (sp)+,a0
-    bra say
+    jra say
 stop_first:
     lea m_stop_first,a0
-    bra say
+    jra say
 
 | The marked rows that are in the window, as solid boxes in the mark plane.
 draw_mark:
     movem.l d2-d7/a2,-(sp)
     moveq #0,d0
-    bsr find_scope
+    jbsr find_scope
     lea ui_mark+WINDOW_Y*80+4,a0
     moveq #48,d0
     moveq #WINDOW_LINES,d1
-    bsr blit_clear
-    bsr blit_wait
+    jbsr blit_clear
+    jbsr blit_wait
     st mark_drawn
     tst.b mark_kind
-    bne 1f
+    jne 1f
     sf mark_drawn
-    bra 9f
+    jra 9f
 1:  move.w scope_left,d5
     mulu #12,d5
     addq.w #1,d5                | first byte
@@ -126,9 +126,9 @@ draw_mark:
     subq.w #MIDDLE,d4
     moveq #ROWS_SHOWN-1,d7
 2:  cmp.w scope_top,d4
-    blt 5f
+    jlt 5f
     cmp.w scope_bottom,d4
-    bgt 5f
+    jgt 5f
     movea.l a2,a0
     moveq #7,d3
 3:  movea.l a0,a1
@@ -146,55 +146,55 @@ draw_mark:
 
 | ---- Copy, cut, paste ----
 cut_block:
-    bsr may_write
-    bne no_write
-    bsr take_block
+    jbsr may_write
+    jne no_write
+    jbsr take_block
     lea m_cut,a0
-    bra wipe_scope
+    jra wipe_scope
 clear_block:                    | DEL with a block marked
-    bsr may_write
-    bne no_write
+    jbsr may_write
+    jne no_write
     moveq #0,d0
-    bsr find_scope
+    jbsr find_scope
     lea m_wiped,a0
 wipe_scope:
     move.l a0,-(sp)
     moveq #STEP_SONG,d0
-    bsr snap_pattern
+    jbsr snap_pattern
     lea wipe_cell(pc),a4
-    bsr each_cell
-    bsr close_step
-    bsr redraw_pattern
+    jbsr each_cell
+    jbsr close_step
+    jbsr redraw_pattern
     sf mark_kind
-    bsr draw_cursor
+    jbsr draw_cursor
     movea.l (sp)+,a0
-    bra say
+    jra say
 wipe_cell:
     clr.l (a0)
     rts
 
 copy_block:
-    bsr take_block
+    jbsr take_block
     sf mark_kind
-    bsr draw_cursor
-    bsr line_start
+    jbsr draw_cursor
+    jbsr line_start
     lea m_copied,a0
-    bsr add_text
+    jbsr add_text
     move.w clip_rows,d0
-    bsr add_number
+    jbsr add_number
     lea m_copied_rows,a0
-    bsr add_text
+    jbsr add_text
     move.w clip_voices,d0
-    bsr add_number
+    jbsr add_number
     lea m_copied_end,a0
 say_built:                      | a0 = the last words of the line being built
-    bsr add_text
+    jbsr add_text
     clr.b (a2)+
     lea line_buffer,a0
-    bra say
+    jra say
 take_block:
     moveq #1,d0
-    bsr find_scope
+    jbsr find_scope
     move.w scope_bottom,d0
     sub.w scope_top,d0
     addq.w #1,d0
@@ -205,7 +205,7 @@ take_block:
     move.w d0,clip_voices
     move.l #clip_cells,clip_at
     lea take_cell(pc),a4
-    bra each_cell
+    jra each_cell
 take_cell:
     movea.l clip_at,a1
     move.l (a0),(a1)+
@@ -215,26 +215,26 @@ take_cell:
 paste_block:
     lea m_no_clip,a0
     tst.w clip_rows
-    beq say
-    bsr may_write
-    bne no_write
+    jeq say
+    jbsr may_write
+    jne no_write
     moveq #STEP_SONG,d0
-    bsr snap_pattern
+    jbsr snap_pattern
     moveq #4,d2                 | wide blocks move left until they fit
     sub.w clip_voices,d2
     cmp.w edit_voice,d2
-    bls 1f
+    jls 1f
     move.w edit_voice,d2
 1:  lsl.w #2,d2
     move.w edit_row,d3
     cmpi.w #ROWS,clip_rows
-    bne 2f
+    jne 2f
     moveq #0,d3                 | a whole voice goes back where it was, from row 0
 2:  lea clip_cells,a1
     move.w clip_rows,d4
 3:  cmpi.w #ROWS,d3
-    bcc 5f
-    bsr pattern_address
+    jcc 5f
+    jbsr pattern_address
     move.w d3,d0
     lsl.w #4,d0
     add.w d2,d0
@@ -242,117 +242,117 @@ paste_block:
     move.w clip_voices,d5
 4:  move.l (a1)+,(a0)+
     subq.w #1,d5
-    bne 4b
+    jne 4b
     addq.w #1,d3
     subq.w #1,d4
-    bne 3b
+    jne 3b
 5:  move.w d4,-(sp)             | rows that did not fit
-    bsr close_step
-    bsr redraw_pattern
+    jbsr close_step
+    jbsr redraw_pattern
     sf mark_kind
     tst.b playing
-    bne 6f
+    jne 6f
     cmpi.w #ROWS,d3
-    bcc 6f
+    jcc 6f
     move.w d3,edit_row          | the next one goes below it
-6:  bsr draw_cursor
+6:  jbsr draw_cursor
     lea m_pasted,a0
     move.w (sp)+,d4
-    beq say
-    bsr line_start
+    jeq say
+    jbsr line_start
     lea m_pasted_cut,a0
-    bsr add_text
+    jbsr add_text
     move.w d4,d0
-    bsr add_number
+    jbsr add_number
     lea m_pasted_end,a0
-    bra say_built
+    jra say_built
 
 | ---- Up and down in pitch ----
 octave_or_step:                 | d0 = 1 or -1, or an octave with shift
     tst.b key_down+0x60
-    bne 1f
+    jne 1f
     tst.b key_down+0x61
-    beq 2f
+    jeq 2f
 1:  muls #12,d0
 2:  move.w d0,move_by
-    bsr may_write
-    bne no_write
+    jbsr may_write
+    jne no_write
     tst.b mark_kind
-    bne 3f
+    jne 3f
     tst.b playing
-    bne stop_first
+    jne stop_first
 3:  moveq #0,d0
-    bsr find_scope
+    jbsr find_scope
     clr.w moved
     sf move_fault
     lea try_move(pc),a4         | all of them, or none
-    bsr each_cell
+    jbsr each_cell
     lea m_too_far,a0
     tst.b move_fault
-    bne say
+    jne say
     lea m_no_notes,a0
     tst.w moved
-    beq say
+    jeq say
     moveq #STEP_SONG,d0
-    bsr snap_pattern
+    jbsr snap_pattern
     lea do_move(pc),a4
-    bsr each_cell
-    bsr close_step
-    bsr redraw_pattern
+    jbsr each_cell
+    jbsr close_step
+    jbsr redraw_pattern
     cmpi.w #1,moved
-    bne 4f
+    jne 4f
     tst.b playing
-    bne 4f
-    bsr cursor_cell             | let one note be heard
+    jne 4f
+    jbsr cursor_cell             | let one note be heard
     moveq #0,d0
     move.b (a0),d0
-    beq 4f
+    jeq 4f
     moveq #0,d1
     move.b 1(a0),d1
-    beq 4f
+    jeq 4f
     move.w edit_voice,d2
-    bsr play_note
-4:  bsr line_start
+    jbsr play_note
+4:  jbsr line_start
     lea m_moved,a0
-    bsr add_text
+    jbsr add_text
     move.w moved,d0
-    bsr add_number
+    jbsr add_number
     lea m_moved_up,a0
     tst.w move_by
-    bpl say_built
+    jpl say_built
     lea m_moved_down,a0
-    bra say_built
+    jra say_built
 | a0 = cell. Z set when its note stays: none, off, or a drum among other voices.
 can_move:
     moveq #0,d0
     move.b (a0),d0
-    beq 9f
+    jeq 9f
     cmpi.b #NOTE_OFF,d0
-    beq 9f
+    jeq 9f
     move.w scope_left,d1
     cmp.w scope_right,d1
-    beq 1f
+    jeq 1f
     moveq #0,d1
     move.b 1(a0),d1
-    beq 1f
-    bsr role_of
+    jeq 1f
+    jbsr role_of
     cmpi.b #ROLE_DRUM,d1
-    beq 9f
+    jeq 9f
 1:  moveq #1,d1
 9:  rts
 try_move:
-    bsr can_move
-    beq 9f
+    jbsr can_move
+    jeq 9f
     addq.w #1,moved
     add.w move_by,d0
-    ble 8f
+    jle 8f
     cmpi.w #NOTE_OFF,d0
-    bcs 9f
+    jcs 9f
 8:  st move_fault
 9:  rts
 do_move:
-    bsr can_move
-    beq 9f
+    jbsr can_move
+    jeq 9f
     add.w move_by,d0
     move.b d0,(a0)
 9:  rts
@@ -360,45 +360,45 @@ do_move:
 | ---- Rows ----
 | SHIFT works on this voice, CTRL on all four.
 row_in:
-    bsr row_scope
-    bne no_write
+    jbsr row_scope
+    jne no_write
     lea m_row_in,a1
     lea slide_down(pc),a4
-    bra move_rows
+    jra move_rows
 row_out:
-    bsr row_scope
-    bne no_write
+    jbsr row_scope
+    jne no_write
     lea m_row_out,a1
     lea slide_up(pc),a4
 move_rows:
     move.l a1,-(sp)
     moveq #STEP_SONG,d0
-    bsr snap_pattern
+    jbsr snap_pattern
     move.w scope_left,d2
-1:  bsr pattern_address
+1:  jbsr pattern_address
     move.w d2,d0
     lsl.w #2,d0
     adda.w d0,a0
     jsr (a4)
     addq.w #1,d2
     cmp.w scope_right,d2
-    bls 1b
-    bsr close_step
-    bsr redraw_pattern
+    jls 1b
+    jbsr close_step
+    jbsr redraw_pattern
     movea.l (sp)+,a0
-    bra say
+    jra say
 row_scope:                      | Z set when it may go on
-    bsr may_write
-    bne 9f
+    jbsr may_write
+    jne 9f
     tst.b playing
-    beq 1f
-    bsr stop_first
+    jeq 1f
+    jbsr stop_first
     moveq #1,d0
     rts
 1:  clr.w scope_left
     move.w #3,scope_right
     tst.b key_down+0x63
-    bne 2f
+    jne 2f
     move.w edit_voice,scope_left
     move.w edit_voice,scope_right
 2:  sf past_end
@@ -408,11 +408,11 @@ slide_down:                     | a0 = top cell of a voice
     lea (ROWS-1)*16(a0),a0
     moveq #ROWS-1,d0
 1:  cmp.w edit_row,d0
-    beq 2f
+    jeq 2f
     move.l -16(a0),(a0)
     lea -16(a0),a0
     subq.w #1,d0
-    bra 1b
+    jra 1b
 2:  clr.l (a0)
     rts
 slide_up:
@@ -421,10 +421,10 @@ slide_up:
     lsl.w #4,d1
     adda.w d1,a0
 1:  cmpi.w #ROWS-1,d0
-    bcc 2f
+    jcc 2f
     move.l 16(a0),(a0)
     lea 16(a0),a0
     addq.w #1,d0
-    bra 1b
+    jra 1b
 2:  clr.l (a0)
     rts

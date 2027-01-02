@@ -41,36 +41,36 @@ scale_colour:
     rts
 
 build_desk:
-    bsr build_shades
+    jbsr build_shades
     move.w #36,horizon_line
     move.w #18,lantern_range
     move.w #7,mirror_limit
     move.w #16,scene_water
     sf scene_logo
     lea desk_list,a1
-    bsr cop_begin
+    jbsr cop_begin
     moveq #0,d6
     move.w #114,d5
     lea strip_steps,a3
-    bsr cop_scene
+    jbsr cop_scene
     move.w #52,d0
-    bsr cop_gap
+    jbsr cop_gap
     CMOVE COLOR,0x0001
     | a thin copper rail
     moveq #53,d0
     moveq #7,d1
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0b73
     move.l #ui_text,d3
     move.w #BPL1PT,d2
-    bsr cop_pointer
+    jbsr cop_pointer
     move.l #ui_mark,d3
-    bsr cop_pointer
+    jbsr cop_pointer
     CMOVE BPL1MOD,0
     CMOVE BPL2MOD,0
     moveq #54,d0
     moveq #7,d1
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE BPLCON0,0xa200
     CMOVE COLOR,0x0124
     CMOVE COLOR+2,0x0cde
@@ -78,7 +78,7 @@ build_desk:
     CMOVE COLOR+6,0x0123
     move.w #65,d0
     moveq #7,d1
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0001
     | channel names and scopes
     lea panel_slots,a4
@@ -86,70 +86,70 @@ build_desk:
 1:  move.w d7,d0
     addi.w #HEAD_LINE,d0
     move.w #0x0012,d4
-    bsr head_line
+    jbsr head_line
     addq.w #1,d7
     cmpi.w #HEAD_LINES,d7
-    bne 1b
+    jne 1b
     | pattern window: its pointer is loaded after the line above has been fetched
     move.w #WINDOW_LINE-1,d0
     move.w #0xe1,d1             | past the last fetch, or Agnus puts the old one back
-    bsr cop_wait
+    jbsr cop_wait
     move.l a1,window_pointer
     move.l #pattern_map,d3
     move.w #BPL1PT,d2
-    bsr cop_pointer
+    jbsr cop_pointer
     move.l a1,window_lines
     moveq #0,d7
 2:  move.w d7,d0
     addi.w #WINDOW_LINE,d0
-    bsr window_line
+    jbsr window_line
     addq.w #1,d7
     cmpi.w #WINDOW_LINES,d7
-    bne 2b
+    jne 2b
     | below: the keeper's words, the piano, the hints
     move.w #WINDOW_LINE+WINDOW_LINES,d0
     moveq #7,d1
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0001
     move.l #ui_text+(WINDOW_LINE+WINDOW_LINES-UI_TOP)*80,d3
     move.w #BPL1PT,d2
-    bsr cop_pointer
+    jbsr cop_pointer
     addq.w #1,d0
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0b73
     addq.w #1,d0
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0012
     CMOVE COLOR+2,0x0bcd
     CMOVE COLOR+4,0x0fb4
     move.w #UI_TOP+156,d0
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR+2,0x0abc
     move.w #UI_TOP+165,d0
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR+2,0x089a
     | piano: ivory fading down the key
     move.w #UI_TOP+PIANO_Y-1,d0
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR+2,0x0eed
     CMOVE COLOR+4,0x0f80
     CMOVE COLOR+6,0x0fa3
     move.w #UI_TOP+PIANO_Y+15,d0
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR+2,0x0ba9
     move.w #UI_TOP+HINT_Y-1,d0
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0124
     CMOVE COLOR+2,0x0fc6
     CMOVE COLOR+4,0x08ac
     CMOVE COLOR+6,0x0fff
-    bra cop_end
+    jra cop_end
 
 | Colour changes ride on the beam: with two hires planes the Copper loses no time to the
 | display, so each move is exactly two characters wide. d0 = display line.
 head_line:
     moveq #LINE_HP,d1
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0012
     CMOVE COLOR+4,0x0012
     CMOVE COLOR+2,0x089a        | the row step, over the row numbers
@@ -168,7 +168,7 @@ head_line:
     move.l #NULL_MOVE,(a1)+
     addq.w #1,d5
     cmpi.w #4,d5
-    bne 1b
+    jne 1b
 panel_part:
     move.w #COLOR,(a1)+
     move.l a1,(a4)+
@@ -176,7 +176,7 @@ panel_part:
     move.w #COLOR+4,(a1)+
     move.w #0x09bd,(a1)+
     move.w #0xe1,d1             | dark border after the right edge
-    bsr cop_wait
+    jbsr cop_wait
     CMOVE COLOR,0x0001
     rts
 
@@ -185,7 +185,7 @@ panel_part:
 | +6 number bg, +18 +42 +66 +90 voice bg.
 window_line:
     moveq #LINE_HP,d1
-    bsr cop_wait
+    jbsr cop_wait
     | level from the distance to the needle
     move.w d7,d4
     lsr.w #3,d4
@@ -197,7 +197,7 @@ window_line:
     move.w #COLOR+2,(a1)+
     move.w #0x89a,d3
     move.w d6,d1
-    bsr scale_colour
+    jbsr scale_colour
     move.w d3,(a1)+
     move.w #COLOR+4,(a1)+
     move.w #0x0fb4,(a1)+
@@ -208,42 +208,42 @@ window_line:
     add.w d2,d2
     lea voice_colours,a0
     cmpi.w #MIDDLE,d4
-    bne 21f
+    jne 21f
     lea voice_bright,a0
 21: move.w (a0,d2.w),d3
     move.w d6,d1
-    bsr scale_colour
+    jbsr scale_colour
     move.w #COLOR+2,(a1)+
     move.w d3,(a1)+
     move.l #NULL_MOVE,(a1)+
     move.w #0xaac,d3
     move.w d6,d1
-    bsr scale_colour
+    jbsr scale_colour
     move.w #COLOR+2,(a1)+
     move.w d3,(a1)+
     move.w #0xca6,d3
     move.w d6,d1
-    bsr scale_colour
+    jbsr scale_colour
     move.w #COLOR+2,(a1)+
     move.w d3,(a1)+
     move.w #0xca6,d3            | the mark beside a changed cell
     move.w d6,d1
-    bsr scale_colour
+    jbsr scale_colour
     move.w #COLOR+2,(a1)+
     move.w d3,(a1)+
     addq.w #1,d5
     cmpi.w #4,d5
-    bne 2b
-    bsr panel_part
+    jne 2b
+    jbsr panel_part
     | pad to the fixed stride
 3:  move.l a1,d2
     sub.l window_lines,d2
     divu #LINE_BYTES,d2
     swap d2
     tst.w d2
-    beq 4f
+    jeq 4f
     move.l #NULL_MOVE,(a1)+
-    bra 3b
+    jra 3b
 4:  rts
 
 voice_colours: .word 0xfb4,0xf7a,0x6cf,0x8d8
@@ -264,33 +264,33 @@ build_shades:
     moveq #5,d5
 2:  move.w (a2)+,d3
     move.w d6,d1
-    bsr scale_colour
+    jbsr scale_colour
     move.w d3,(a1)+
     dbra d5,2b
     clr.l (a1)+                 | sixteen bytes a line; the last pair is outside the pattern
     addq.w #1,d7
     cmpi.w #WINDOW_LINES,d7
-    bne 1b
+    jne 1b
     | class of each pattern line, with a margin above and below: 0 rest, 4 beat, 8 bar, 12 out
     lea class_table,a1
     moveq #-48,d7
 3:  moveq #12,d0
     cmpi.w #ROWS*8,d7
-    bcc 4f
+    jcc 4f
     move.w d7,d1
     lsr.w #3,d1
     moveq #0,d0
     move.w d1,d2
     andi.w #3,d2
-    bne 4f
+    jne 4f
     moveq #4,d0
     andi.w #15,d1
-    bne 4f
+    jne 4f
     moveq #8,d0
 4:  move.b d0,(a1)+
     addq.w #1,d7
     cmpi.w #ROWS*8+64,d7
-    bne 3b
+    jne 3b
     lea line_class,a1
     moveq #WINDOW_LINES/4-1,d0
 5:  move.l #-1,(a1)+
@@ -300,27 +300,27 @@ shade_base: .word 0x012,0x013, 0x124,0x125, 0x237,0x238
 
 | ---- Every frame ----
 desk_frame:
-    bsr draw_scopes
-    bsr window_shading
-    bra ripple_water
+    jbsr draw_scopes
+    jbsr window_shading
+    jra ripple_water
 
 | Slide the pattern and its bar lines together.
 window_shading:
     tst.b playing
-    beq 1f
+    jeq 1f
     move.w play_row,d0
     lsl.w #3,d0
     moveq #0,d1                 | part of a row already gone by
     move.b tick,d1
     cmp.b song_speed,d1
-    bcs 11f
+    jcs 11f
     moveq #0,d1
 11: lsl.w #3,d1
     moveq #0,d2
     move.b song_speed,d2
     divu d2,d1
     add.w d1,d0
-    bra 2f
+    jra 2f
 1:  move.w edit_row,d0
     lsl.w #3,d0
 2:  move.w d0,scroll_line
@@ -344,11 +344,11 @@ window_shading:
     moveq #WINDOW_LINES-1,d7
 3:  move.b (a2)+,d2
     cmp.b (a3)+,d2
-    bne 5f
+    jne 5f
 4:  adda.w d3,a0
     lea 16(a6),a6
     dbra d7,3b
-    bra middle_glow
+    jra middle_glow
 5:  move.b d2,-1(a3)
     move.l (a6,d2.w),d1         | two tints at once
     move.w d1,42(a0)
@@ -357,7 +357,7 @@ window_shading:
     move.w d1,6(a0)
     move.w d1,18(a0)
     move.w d1,66(a0)
-    bra 4b
+    jra 4b
 | The needle row: each voice lights its own stretch as loudly as it sounds.
 middle_glow:
     movea.l window_lines,a0
@@ -369,7 +369,7 @@ middle_glow:
 1:  move.w C_LEVEL(a4),d0
     lsr.w #2,d0
     cmpi.w #7,d0
-    bls 2f
+    jls 2f
     moveq #7,d0
 2:  add.w d0,d0
     move.w (a2,d0.w),(a3)+
@@ -401,44 +401,44 @@ draw_scopes:
     lea channels,a4
     lea ui_mark+SCOPE_Y*80+5,a6
     btst #0,frame_count+1
-    beq 0f
+    jeq 0f
     lea C_SIZE*2(a4),a4
     lea 24(a6),a6
 0:  lea -1(a6),a0
     moveq #24,d0
     moveq #16,d1
-    bsr blit_clear
+    jbsr blit_clear
     moveq #1,d7
-    bsr blit_wait
+    jbsr blit_wait
 1:  move.w C_OUTPER(a4),d0
-    beq 5f
+    jeq 5f
     move.l #103000,d1           | sample bytes a point, 8.8, times the period
     divu d0,d1
     move.w d1,d4
     move.l C_SCOPE(a4),d2
-    bsr scope_limit             | a1 = end, d0 = words in the loop
+    jbsr scope_limit             | a1 = end, d0 = words in the loop
     moveq #0,d5
     move.w C_OUTVOL(a4),d5
     tst.b C_LIVE(a4)
-    bne 11f
+    jne 11f
     moveq #0,d5
 11: tst.b C_MUTE(a4)
-    beq 12f
+    jeq 12f
     moveq #0,d5
 12: movea.l a6,a2
     moveq #9,d6                 | ten bytes, four points each
     andi.l #0xffff,d4
 2:  moveq #0,d3
-    bsr scope_point
+    jbsr scope_point
     move.b #0xc0,d3
     or.b d3,(a3)
-    bsr scope_point
+    jbsr scope_point
     move.b #0x30,d3
     or.b d3,(a3)
-    bsr scope_point
+    jbsr scope_point
     move.b #0x0c,d3
     or.b d3,(a3)
-    bsr scope_point
+    jbsr scope_point
     move.b #0x03,d3
     or.b d3,(a3)
     addq.l #1,a2
@@ -453,11 +453,11 @@ scope_point:
     lsr.l #8,d1
     movea.l d1,a3
     cmpa.l a1,a3
-    bcs 2f
+    jcs 2f
     cmpi.w #1,C_LOOPLEN(a4)     | wrap as Paula does
-    bhi 1f
+    jhi 1f
     moveq #0,d1
-    bra 3f
+    jra 3f
 1:  move.l C_LOOP(a4),d2
     movea.l d2,a3
     lsl.l #8,d2
@@ -492,22 +492,22 @@ draw_row:
     divu #10,d0
     move.w d0,d2
     addi.w #48,d2
-    bsr glyph
+    jbsr glyph
     addq.l #1,a1
     swap d0
     move.w d0,d2
     addi.w #48,d2
-    bsr glyph
+    jbsr glyph
     moveq #0,d0
     move.b view_pattern,d0
-    bsr pattern_cells
+    jbsr pattern_cells
     move.w d7,d0
     lsl.w #4,d0
     adda.w d0,a0
     movea.l a0,a2               | cells
     moveq #0,d0                 | and the same row of the source, for the marks
     move.b draft_source,d0
-    bsr pattern_cells
+    jbsr pattern_cells
     move.w d7,d1
     lsl.w #4,d1
     lea (a0,d1.w),a0
@@ -519,27 +519,27 @@ draw_row:
     | changed since the source?
     moveq #0,d4
     cmpi.b #DRAFT,view_pattern
-    bne 2f
+    jne 2f
     movea.l (sp),a0
     move.w d6,d0
     lsl.w #2,d0
     cmp.l (a0,d0.w),d5
-    beq 2f
+    jeq 2f
     moveq #97,d4
 2:  tst.l d5
-    bne 3f
-    bsr empty_cell
+    jne 3f
+    jbsr empty_cell
     tst.b d4
-    beq 4f
+    jeq 4f
     lea 1(a4),a1
     move.w d4,d2
-    bsr glyph
-    bra 4f
-3:  bsr full_cell
+    jbsr glyph
+    jra 4f
+3:  jbsr full_cell
 4:  lea 12(a4),a4
     addq.w #1,d6
     cmpi.w #4,d6
-    bne 1b
+    jne 1b
     addq.l #4,sp
     movem.l (sp)+,d4-d7/a4
     rts
@@ -565,61 +565,61 @@ empty_cell:                     | eight lines of twelve bytes; dots on the fourt
 
 full_cell:                      | d5 = cell, d4 = mark or 0
     move.l a2,-(sp)
-    bsr empty_cell
+    jbsr empty_cell
     tst.b d4
-    beq 1f
+    jeq 1f
     addq.l #1,a1
     move.w d4,d2
-    bsr glyph
+    jbsr glyph
     subq.l #1,a1
 1:  rol.l #8,d5
     move.b d5,d0
-    beq 2f
+    jeq 2f
     lea cell_text,a2
-    bsr add_note
+    jbsr add_note
     addq.l #2,a1
     lea cell_text,a2
     moveq #0,d2
     move.b (a2)+,d2
-    bsr glyph
+    jbsr glyph
     addq.l #1,a1
     moveq #0,d2
     move.b (a2)+,d2
-    bsr glyph
+    jbsr glyph
     addq.l #1,a1
     moveq #0,d2
     move.b (a2)+,d2
-    bsr glyph
+    jbsr glyph
     subq.l #4,a1
 2:  rol.l #8,d5
     move.b d5,d0
-    beq 3f
-    bsr hex_digit
+    jeq 3f
+    jbsr hex_digit
     move.w d0,d2
     addq.l #6,a1
-    bsr glyph
+    jbsr glyph
     subq.l #6,a1
 3:  move.w d5,d0
     swap d5
     tst.w d5
-    beq 4f
+    jeq 4f
     move.w d5,d0
     lsr.w #8,d0
-    bsr hex_digit
+    jbsr hex_digit
     move.w d0,d2
     addq.l #8,a1
-    bsr glyph
+    jbsr glyph
     addq.l #1,a1
     move.w d5,d0
     lsr.w #4,d0
-    bsr hex_digit
+    jbsr hex_digit
     move.w d0,d2
-    bsr glyph
+    jbsr glyph
     addq.l #1,a1
     move.w d5,d0
-    bsr hex_digit
+    jbsr hex_digit
     move.w d0,d2
-    bsr glyph
+    jbsr glyph
 4:  movea.l (sp)+,a2
     rts
 
@@ -635,33 +635,33 @@ redraw_pattern:
 | Draw up to d6 waiting rows, closest to the needle first.
 draw_waiting:
     tst.b playing
-    beq 1f
+    jeq 1f
     move.w play_row,d5
-    bra 2f
+    jra 2f
 1:  move.w edit_row,d5
 2:  lea row_dirty,a4
     moveq #0,d4                 | distance
 3:  move.w d5,d7
     add.w d4,d7
     cmpi.w #ROWS,d7
-    bcc 4f
+    jcc 4f
     tst.b (a4,d7.w)
-    beq 4f
-    bsr 6f
-    beq 9f
+    jeq 4f
+    jbsr 6f
+    jeq 9f
 4:  move.w d5,d7
     sub.w d4,d7
-    bmi 5f
+    jmi 5f
     tst.b (a4,d7.w)
-    beq 5f
-    bsr 6f
-    beq 9f
+    jeq 5f
+    jbsr 6f
+    jeq 9f
 5:  addq.w #1,d4
     cmpi.w #ROWS,d4
-    bne 3b
+    jne 3b
 9:  rts
 6:  clr.b (a4,d7.w)
-    bsr draw_row
+    jbsr draw_row
     subq.w #1,d6
     rts
 
@@ -705,24 +705,24 @@ light_piano:
     moveq #3,d7
 1:  moveq #0,d0
     tst.b C_LIVE(a4)
-    beq 2f
+    jeq 2f
     move.w C_LEVEL(a4),d1
     cmpi.w #2,d1
-    bcs 2f
+    jcs 2f
     moveq #0,d1
     move.b C_INS(a4),d1
-    beq 2f
-    bsr role_of
+    jeq 2f
+    jbsr role_of
     cmpi.b #1,d1
-    beq 2f                      | drums have no key
+    jeq 2f                      | drums have no key
     move.b C_NOTE(a4),d0
 2:  cmp.b (a2),d0
-    beq 3f
+    jeq 3f
     move.w d0,-(sp)
     moveq #0,d0
     move.b (a2),d0
     moveq #0,d1
-    bsr paint_key
+    jbsr paint_key
     move.w (sp)+,d0
     move.b d0,(a2)
 3:  addq.l #1,a2
@@ -733,7 +733,7 @@ light_piano:
 4:  moveq #0,d0
     move.b (a2)+,d0
     moveq #-1,d1
-    bsr paint_key
+    jbsr paint_key
     dbra d7,4b
     rts
 
@@ -749,9 +749,9 @@ role_of:
 
 paint_key:                      | d0 = note or 0, d1 = fill
     subq.w #1,d0
-    bmi 9f
+    jmi 9f
     cmpi.w #36,d0
-    bcc 9f
+    jcc 9f
     andi.l #0xffff,d0
     divu #12,d0
     move.w d0,d2
@@ -759,7 +759,7 @@ paint_key:                      | d0 = note or 0, d1 = fill
     swap d0
     lea white_of(pc),a0
     move.b (a0,d0.w),d0
-    bmi 2f
+    jmi 2f
     lea ui_mark+(PIANO_Y+12)*80+4,a0
     adda.w d2,a0
     andi.w #31,d0

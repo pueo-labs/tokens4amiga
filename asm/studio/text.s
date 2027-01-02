@@ -29,32 +29,32 @@ print:
     adda.w d0,a1
 1:  moveq #0,d2
     move.b (a0)+,d2
-    beq 2f
+    jeq 2f
     cmpi.w #80,d0               | a line never runs into the next
-    bcc 2f
-    bsr glyph
+    jcc 2f
+    jbsr glyph
     addq.l #1,a1
     addq.w #1,d0
-    bra 1b
+    jra 1b
 2:  movea.l (sp)+,a1
     rts
 
 | The same, padded with spaces to column d3.
 print_pad:
-    bsr print
+    jbsr print
     cmp.w d3,d0
-    bcc 2f
+    jcc 2f
     move.l a1,-(sp)
     move.w d1,d2
     mulu #80,d2
     adda.l d2,a1
     adda.w d0,a1
 1:  moveq #32,d2
-    bsr glyph
+    jbsr glyph
     addq.l #1,a1
     addq.w #1,d0
     cmp.w d3,d0
-    bcs 1b
+    jcs 1b
     movea.l (sp)+,a1
 2:  rts
 
@@ -64,19 +64,19 @@ line_start:
     rts
 add_text:                       | a0 = text
     move.b (a0)+,(a2)+
-    bne add_text
+    jne add_text
     subq.l #1,a2
     rts
 add_padded:                     | a0 = text, d1 = width
     move.b (a0)+,d0
-    beq 1f
+    jeq 1f
     move.b d0,(a2)+
     subq.w #1,d1
-    bne add_padded
+    jne add_padded
     rts
 1:  move.b #32,(a2)+
     subq.w #1,d1
-    bne 1b
+    jne 1b
     rts
 add_two:                        | d0 = 0..99, always two digits
     andi.l #0xffff,d0
@@ -99,24 +99,24 @@ add_number:                     | d0 = 0..65535, no leading zeros
     clr.w d0
     swap d0
     tst.w d0
-    bne 1b
+    jne 1b
 2:  move.w (sp)+,d0
     move.b d0,(a2)+
     subq.w #1,d1
-    bne 2b
+    jne 2b
     move.l (sp)+,d1
     rts
 hex_digit:                      | d0 = 0..15 to its character
     andi.w #15,d0
     cmpi.w #10,d0
-    bcs 1f
+    jcs 1f
     addq.w #7,d0
 1:  addi.w #48,d0
     rts
 add_note:                       | d0 = note number
     andi.w #63,d0
     cmpi.w #NOTE_OFF,d0
-    bne 1f
+    jne 1f
     move.b #'=',(a2)+
     move.b #'=',(a2)+
     move.b #'=',(a2)+

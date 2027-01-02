@@ -47,16 +47,16 @@ policy_choose:
     | 1. Trouble first. Mend once; if that did not help, take the step back.
     moveq #0,d1
     tst.b K_STRAY(a0)
-    beq 2f
+    jeq 2f
     moveq #T_MEND_KEY,d0
     btst #0,K_MENDED(a0)
-    beq 9f
+    jeq 9f
     moveq #T_BACK,d0
     rts
 2:  tst.b K_CLASH(a0)
-    beq 3f
+    jeq 3f
     btst #1,K_MENDED(a0)
-    bne 3f                      | one rub that will not mend is colour, not error
+    jne 3f                      | one rub that will not mend is colour, not error
     moveq #T_MEND_CLASH,d0
 9:  rts
     | 2. The next part of the plan for this brief. Every take fills every part.
@@ -70,7 +70,7 @@ policy_choose:
     add.w d3,d2
     moveq #0,d0
     move.b plans(pc,d2.w),d0
-    beq 9b
+    jeq 9b
     lea parts,a1
     move.w d0,d2
     add.w d2,d2
@@ -99,12 +99,12 @@ policy_choose:
     move.b (a1,d4.w),d7
     move.b K_LIKES(a0,d7.w),d1
     cmp.b d2,d1
-    ble 5f
+    jle 5f
     move.b d1,d2
     move.w d7,d0
 5:  addq.w #1,d4
     cmp.w d5,d4
-    bne 6f
+    jne 6f
     moveq #0,d4
 6:  dbra d6,4b
     move.w d0,d1

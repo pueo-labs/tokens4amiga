@@ -39,7 +39,7 @@ step_begin:
     move.b edit_voice+1,(a0)+
     st step_pending
     move.w d0,-(sp)
-    bsr in_place
+    jbsr in_place
     sne step_head+S_LOOSE
     move.w (sp)+,d0
     movea.l (sp)+,a0
@@ -57,26 +57,26 @@ record_at:
 | d0 = number of the longword, d1 = what it was, d2 = what it is now. Keeps everything.
 push_change:
     cmp.l d1,d2
-    beq 9f
+    jeq 9f
     movem.l d0-d3/a0-a1,-(sp)
     cmpi.b #DRAFT,step_head+S_PATTERN
-    beq 1f
+    jeq 1f
     st unsaved                  | a draft is not part of the song yet
     st panel_dirty              | the disk panel says whether all is saved
 1:  tst.b step_pending
-    beq 2f
+    jeq 2f
     sf step_pending
     movem.l d0-d2,-(sp)
     move.w #STEP_MARK,d0
     movem.l step_head,d1-d2
-    bsr 5f
+    jbsr 5f
     movem.l (sp)+,d0-d2
-2:  bsr 5f
+2:  jbsr 5f
     movem.l (sp)+,d0-d3/a0-a1
 9:  rts
 5:  move.w d0,d3
     move.w hist_now,d0
-    bsr record_at
+    jbsr record_at
     move.w d3,(a1)
     movem.l d1-d2,4(a1)
     addq.w #1,d0
@@ -84,12 +84,12 @@ push_change:
     move.w d0,hist_now
     move.w d0,hist_top          | a new step ends what could be done again
     cmp.w hist_tail,d0
-    bne 9b
+    jne 9b
 6:  addq.w #1,d0                | full: let the oldest whole step go
     andi.w #RECORDS-1,d0
-    bsr record_at
+    jbsr record_at
     cmpi.w #STEP_MARK,(a1)
-    bne 6b
+    jne 6b
     move.w d0,hist_tail
     rts
 
@@ -101,17 +101,17 @@ hold_cell:
 commit_cell:
     movem.l d0-d2/a0,-(sp)
     moveq #STEP_CELLS,d0
-    bsr step_begin
+    jbsr step_begin
     movea.l held_at,a0
     move.l held_was,d1
     move.l (a0),d2
     cmp.l d1,d2
-    beq 1f
+    jeq 1f
     addq.w #1,notes_written
     suba.l #song_file,a0
     move.l a0,d0
     lsr.l #2,d0
-    bsr push_change
+    jbsr push_change
 1:  movem.l (sp)+,d0-d2/a0
     rts
 
@@ -119,19 +119,19 @@ commit_cell:
 | The disk's song buffer serves as the copy; nothing else uses it between two keys.
 snap_pattern:                   | the header and the pattern in view, which may be a draft
     movem.l d0-d1/a0-a1,-(sp)
-    bsr step_begin
+    jbsr step_begin
     moveq #0,d1
     move.b play_pattern,d1
     move.w #1,snap_count
-    bra 1f
+    jra 1f
 snap_head:                      | the header; it belongs to the song even while a draft is in view
     movem.l d0-d1/a0-a1,-(sp)
-    bsr song_step
+    jbsr song_step
     move.w #1,snap_count
-    bra 1f
+    jra 1f
 snap_song:                      | the header and every pattern
     movem.l d0-d1/a0-a1,-(sp)
-    bsr song_step
+    jbsr song_step
     moveq #0,d1
     move.w #SONG_PATTERNS,snap_count
 1:  move.w d1,snap_from
@@ -141,7 +141,7 @@ snap_song:                      | the header and every pattern
 2:  move.l (a0)+,(a1)+
     dbra d0,2b
     move.w d1,d0
-    bsr pattern_cells
+    jbsr pattern_cells
     lea song_store+1024,a1
     move.w snap_count,d0
     lsl.w #6,d0
@@ -155,13 +155,13 @@ snap_song:                      | the header and every pattern
     rts
 
 song_step:                      | d1 = the pattern at this place
-    bsr step_begin
+    jbsr step_begin
     lea song_order,a0
     move.w song_place,d1
     move.b (a0,d1.w),d1
     ext.w d1
     tst.b step_head+S_LOOSE
-    bne 1f
+    jne 1f
     move.b d1,step_head+S_PATTERN
 1:  rts
 
@@ -172,7 +172,7 @@ close_step:
     lea song_store,a3
     moveq #0,d0
     moveq #HEAD_LONGS-1,d3
-    bsr 1f
+    jbsr 1f
     move.w snap_from,d0
     lsl.w #8,d0
     addi.w #256,d0
@@ -185,18 +185,18 @@ close_step:
     move.w snap_count,d3
     lsl.w #8,d3
     subq.w #1,d3
-    bsr 1f
+    jbsr 1f
     movem.l (sp)+,d0-d3/a0-a3
     rts
 1:  cmpm.l (a3)+,(a2)+
-    bne 3f
+    jne 3f
 2:  addq.w #1,d0
     dbra d3,1b
     rts
 3:  move.l -4(a3),d1
     move.l -4(a2),d2
-    bsr push_change
-    bra 2b
+    jbsr push_change
+    jra 2b
 
 | ---- A whole draft ----
 | The draft and its card, kept aside before either is replaced. push_draft records what became
@@ -205,20 +205,20 @@ hold_draft:
     movem.l d0-d1/a0-a1,-(sp)
     moveq #BEFORE,d0
     moveq #DRAFT,d1
-    bsr copy_pattern
+    jbsr copy_pattern
     lea draft_card,a0
     lea card_before,a1
-    bsr copy_card
+    jbsr copy_card
     movem.l (sp)+,d0-d1/a0-a1
     rts
 restore_draft:
     movem.l d0-d1/a0-a1,-(sp)
     moveq #DRAFT,d0
     moveq #BEFORE,d1
-    bsr copy_pattern
+    jbsr copy_pattern
     lea card_before,a0
     lea draft_card,a1
-    bsr copy_card
+    jbsr copy_card
     movem.l (sp)+,d0-d1/a0-a1
     rts
 copy_card:                      | a0 to a1
@@ -229,7 +229,7 @@ copy_card:                      | a0 to a1
 
 | d0 = kind: one step for everything that changed since hold_draft.
 close_draft:
-    bsr step_begin
+    jbsr step_begin
     move.b #DRAFT,step_head+S_PATTERN
 push_draft:
     movem.l d0-d3/a2-a3,-(sp)
@@ -237,114 +237,114 @@ push_draft:
     lea patterns+DRAFT*PATTERN_BYTES,a2
     lea patterns+BEFORE*PATTERN_BYTES,a3
     move.w #PATTERN_BYTES/4-1,d3
-    bsr 1f
+    jbsr 1f
     move.w #(1024+SLOTS*PATTERN_BYTES)/4,d0
     lea draft_card,a2
     lea card_before,a3
     moveq #CARD_BYTES/4-1,d3
-    bsr 1f
+    jbsr 1f
     movem.l (sp)+,d0-d3/a2-a3
     rts
 1:  move.l (a3)+,d1
     move.l (a2)+,d2
-    bsr push_change             | nothing happens when they are the same
+    jbsr push_change             | nothing happens when they are the same
     addq.w #1,d0
     dbra d3,1b
     rts
 
 | CTRL Z
 undo_any:
-    bsr may_write
-    bne 9f
+    jbsr may_write
+    jne 9f
     lea m_no_undo,a0
     move.w hist_now,d0
     cmp.w hist_tail,d0
-    beq say
+    jeq say
 2:  subq.w #1,d0
     andi.w #RECORDS-1,d0
-    bsr record_at
+    jbsr record_at
     cmpi.w #STEP_MARK,(a1)
-    bne 2b
+    jne 2b
     move.w d0,hist_now
     move.l card_learned,d5
     moveq #4,d3
     move.b d3,step_way
-    bsr apply_step
+    jbsr apply_step
     move.b step_head+S_KIND,d4
-    bne 3f
+    jne 3f
     subq.w #1,notes_written
 3:  cmpi.b #STEP_KEEP,d4
-    bne 4f
-    bsr unkeep
+    jne 4f
+    jbsr unkeep
 4:  cmpi.b #STEP_DROP,d4
-    bne 5f
-    bsr unlearn
+    jne 5f
+    jbsr unlearn
 5:  lea m_undone,a0
     cmpi.b #STEP_KEEP,d4
-    bne 6f
+    jne 6f
     lea n_unkept,a0
-    bra 6f
+    jra 6f
 9:  rts
 
 | CTRL Y
 redo_any:
-    bsr may_write
-    bne 9b
+    jbsr may_write
+    jne 9b
     lea m_no_redo,a0
     move.w hist_now,d0
     cmp.w hist_top,d0
-    beq say
+    jeq say
     moveq #8,d3
     move.b d3,step_way
-    bsr apply_step
+    jbsr apply_step
     move.w d0,hist_now
     move.b step_head+S_KIND,d4
-    bne 3f
+    jne 3f
     addq.w #1,notes_written
 3:  cmpi.b #STEP_KEEP,d4
-    bne 4f
+    jne 4f
     addq.w #1,memory_kept
 4:  cmpi.b #STEP_DROP,d4
-    bne 5f
-    bsr learn
+    jne 5f
+    jbsr learn
 5:  lea m_redone,a0
     cmpi.b #STEP_KEEP,d4
-    bne 6f
+    jne 6f
     lea n_kept,a0
 6:  move.l a0,-(sp)
-    bsr step_view
+    jbsr step_view
     movea.l (sp)+,a0
     cmpi.b #STEP_KEEP,d4
-    bcs say
+    jcs say
     movem.l d4/a0,-(sp)
-    bsr draft_follows
+    jbsr draft_follows
     movem.l (sp)+,d4/a0
     cmpi.b #STEP_KEEP,d4
-    beq say
+    jeq say
 | What to say when a take has come or gone.
 take_words:
     cmpi.b #KEEPER_OFFER,keeper_state
-    beq 1f
+    jeq 1f
     lea n_put_away,a0
     cmpi.b #4,step_way
-    beq say
+    jeq say
     lea n_dropped,a0
-    bra say
+    jra say
 1:
-    bsr line_start
+    jbsr line_start
     lea k_take,a0
-    bsr add_text
+    jbsr add_text
     moveq #0,d0
     move.b card_take,d0
     addq.w #1,d0
-    bsr add_number
+    jbsr add_number
     lea n_is_back,a0
-    bra say_built
+    jra say_built
 
 | d0 = head record, d3 = 4 to take the step back, 8 to do it again.
 | Returns d0 = the record after the step. step_head holds its head.
 apply_step:
-    bsr record_at
+    jbsr record_at
     move.l 4(a1),step_head
     move.l 8(a1),step_head+4
     sf head_touched
@@ -352,82 +352,82 @@ apply_step:
 1:  addq.w #1,d0
     andi.w #RECORDS-1,d0
     cmp.w hist_top,d0
-    beq 9f
-    bsr record_at
+    jeq 9f
+    jbsr record_at
     moveq #0,d1
     move.w (a1),d1
     cmpi.w #STEP_MARK,d1
-    beq 9f
+    jeq 9f
     cmpi.w #HEAD_LONGS,d1
-    bcc 2f
+    jcc 2f
     st head_touched
     cmpi.w #H_TEMPO/4,d1
-    bne 2f
+    jne 2f
     st tempo_touched
 2:  lsl.l #2,d1
     lea song_file,a0
     move.l (a1,d3.w),(a0,d1.l)
-    bra 1b
+    jra 1b
 9:  rts
 
 | Show the place where the step was made, and let the player hear what it changed.
 step_view:
     cmpi.b #DRAFT,step_head+S_PATTERN
-    beq 1f
+    jeq 1f
     st unsaved
 1:  sf past_end
     tst.b tempo_touched
-    beq 2f
+    jeq 2f
     move.w song_header+H_TEMPO,d0
-    bsr set_tempo
+    jbsr set_tempo
     move.b song_header+H_SPEED+1,song_speed
 2:  tst.b head_touched
-    beq 3f
-    bsr song_volumes
+    jeq 3f
+    jbsr song_volumes
     move.w song_length,d0
     cmp.w song_place,d0
-    bhi 3f
+    jhi 3f
     subq.w #1,d0
     move.w d0,song_place
 3:  tst.b playing
-    beq 4f
+    jeq 4f
     tst.b head_touched
-    beq 7f
+    jeq 7f
     cmpi.b #PLAY_SONG,playing
-    bne 7f
-    bra 5f
+    jne 7f
+    jra 5f
 4:  moveq #0,d0
     move.b step_head+S_ROW,d0
     move.w d0,edit_row
     move.b step_head+S_VOICE,d0
     move.w d0,edit_voice
-    bsr use_voice
+    jbsr use_voice
     move.b step_head+S_PATTERN,d0
     cmpi.b #DRAFT,d0
-    beq 6f
+    jeq 6f
     move.b step_head+S_PLACE,d0
     cmp.w song_length,d0
-    bcs 41f
+    jcs 41f
     move.w song_length,d0
     subq.w #1,d0
 41: move.w d0,song_place
     tst.b step_head+S_LOOSE     | made in a pattern that had no place: show that one
-    beq 5f
+    jeq 5f
     moveq #0,d0
     move.b step_head+S_PATTERN,d0
     lea song_order,a0
     move.w song_length,d1
     subq.w #1,d1
 42: cmp.b (a0)+,d0
-    beq 5f                      | now it has
+    jeq 5f                      | now it has
     dbra d1,42b
-    bra 6f
+    jra 6f
 5:  move.w song_place,d0
     lea song_order,a0
     move.b (a0,d0.w),d0
 6:  move.b d0,play_pattern
-7:  bsr redraw_pattern
-    bsr draw_cursor
+7:  jbsr redraw_pattern
+    jbsr draw_cursor
     st status_dirty
     st panel_dirty
     rts
