@@ -1,17 +1,62 @@
 # Tokens4Amiga
 
-68000 assembly language model and agent experiments for Amiga, with a Rust host toolkit.
+**New work for the Amiga 500, made with everything we know now.**
 
-**Status: a bootable Pattern B disk, tested in an emulator only, plus the first small experiments.** The disk is a four voice music desk for a stock PAL A500 with 512 KiB. Its helper, the keeper, follows authored rules in 68000 code. There is no trained model on it. Nobody has run it on hardware or judged its sound by ear yet. The Shell programs below are earlier and smaller: a silent editor of channel masks and a Hunk inspector, replayed in a Rust interpreter with simulated Shell calls. This is independent homebrew, not affiliated with or endorsed by the hardware makers.
+In 1987 this machine turned people into artists. It had its own paint programs, its own musicians and a whole culture built on showing what it should not have been able to do. The chips have not changed since. What we can do with them has.
 
-## The Pattern B disk
+We can test thousands of versions of a routine, watch every cycle of the blitter, and spend hours of modern computing on a picture that appears in an instant. And we are building something few imagined for a 7 MHz computer: small agents with goals, tools and memories, running right there beside the music.
+
+We want you to say "wow, I had no idea it could do that", and then to keep it in the drive because you love it. Apps, games, instruments and the tools to make your own, in 68000 assembly, for a stock machine with 512 KiB and a floppy drive.
+
+**Where it is today.** One finished disk and five small experiments. Pattern B boots a stock A500 from its own floppy in an emulator, with sound, mouse, keyboard and saves. Nobody has run it on hardware or judged its sound by ear yet. Next steps are on the [roadmap](ROADMAP.md). Background: [design guide](docs/design-guide.md), [hardware budget](docs/hardware-budget.md), [model plan](docs/model-plan.md) and [prior art](docs/prior-art.md). The scorers in the small companion programs use hand-set values. They are authored rules, not trained models.
+
+This is independent homebrew, not affiliated with or endorsed by the hardware makers.
+
+## Pattern B
+
+![The title: a harbor city at dusk between two banks, with the water moving to the music.](docs/showcase/patternb-title.png)
+
+Everybody has a pattern A. Eight bars that are good, and then nothing. Pattern B is a music desk for the moment after that. You write a pattern, and a helper called the Keeper drafts the one that leads on from it. On screen it is a bridge, and it goes up span by span while the Keeper explains what it is doing and why. Keep it and it stays. Let it go and it is gone.
+
+| | |
+| --- | --- |
+| ![The desk, with four voices in four colors](docs/showcase/patternb-desk.png) | ![A draft from the Keeper, with its reasons](docs/showcase/patternb-draft.png) |
+
+### Why it belongs on this machine
+
+This is the computer that gave four voices to everybody. The water on screen is not a loop of pictures: it is the loudness of the four voices as the replayer sends it to Paula, rolling toward you line by line. Mute the bass and the water calms. The sky is a new color on nearly every line, drawn by the Copper for free. And it is all one floppy, for 512 KiB and nothing else.
+
+The Keeper is an agent made of written rules in 68000 code. It looks at your song, picks an idea that suits it, checks its own draft and says what it did in words you can hold against the notes. There is no model on the disk. It never touches what you wrote unless you say so.
+
+### Play it
 
 ~~~sh
 cargo run --release --bin patternb build    # target/patternb/PatternB.adf
+~~~
+
+Put the disk in an A500 emulator and start from it. See [how to put it on a real A500](docs/real-hardware.md).
+
+1. SPACE at the title opens the desk. Z to M and Q to P are a piano. SPACE plays and stops.
+2. Write a few notes, then press F3 and Return. The Keeper reads them and builds.
+3. Keep the draft, change a note, lock a voice, ask for another take, or call an old one back.
+4. CTRL S saves to the floppy. The title offers your last song first.
+5. HELP has the rest on three pages. F4 twice shapes a sound.
+
+Your songs are yours. `patternb export DISK.ADF 1 SONG.MOD` writes the song on shelf 1 as a ProTracker module that other players can open.
+
+### What is measured, and what is not
+
+~~~sh
 cargo run --release --bin patternb verify   # plays it in the PUAE core and judges the result
 ~~~
 
-On a busy machine, PATTERNB_JOBS=1 runs one emulator at a time. At the desk, Z to M and Q to P are a piano, SPACE plays and stops, F3 asks the keeper for a bridge between two patterns, and CTRL S saves to the floppy. HELP lists the rest on three pages: blocks, transposing, rows in and out, undo and redo, quick ways between places and patterns, and how a song leaves the disk. `patternb export DISK.ADF 1 SONG.MOD` writes the song on shelf 1 as a ProTracker module. F4 twice shapes a sound. Undo also reaches drafts: notes typed into one come back after another take. See the [design guide](docs/design.md) and [how to put it on a real A500](docs/real-hardware.md).
+- Every sentence the Keeper says is compared with the written notes by separate code, over 2,100 random songs.
+- Power is cut at many moments during a save. The old song or the new one is always there, whole.
+- An exported song opened and played through in libopenmpt and ModPlug. The same notes, volumes and starts were checked against the machine by a player written for the test.
+- Whether the music is good has not been measured. The Keeper ranks ideas by rules about chords, range and variety.
+- It has not run on a real Amiga. Verify needs an emulator core, so CI builds and inspects the disk and does not play it.
+
+On a busy machine, `PATTERNB_JOBS=1` runs one emulator at a time. The [design notes](docs/design.md) hold the budget and the rules.
 
 ## Build the first Pattern B editor
 
@@ -119,6 +164,8 @@ The A500 deserves a music tool that sounds and looks like an Amiga: colorful tra
 Rust packs a position-independent Hunk, inspects its memory budget and checks a CPU replay. A disk image with owned assets and a full-system replay remain planned. Verify the emulator and boot configuration with user-supplied system media. Never bundle Kickstart or Workbench.
 
 ## Build order
+
+The detailed milestones and their exit checks are in [ROADMAP.md](ROADMAP.md).
 
 1. Measure the platform’s real memory and timing envelope; boot a visible original screen and play one fully authored interaction, including cancel.
 2. Match the Rust reference on the target assembly kernels, verify packed weights, and generate one exact token from a real small checkpoint. A corrupted-weight or wrong-output fixture must fail.
