@@ -4,6 +4,8 @@ This file orders the work that [#1](https://github.com/pueo-labs/tokens4amiga/is
 
 ## Where the repository is today
 
+**2027-01-02:** one finished disk exists. `patternb build` writes a bootable Pattern B floppy with its own boot block, a color tracker, four Paula voices, original sounds, mouse and keyboard, saves that survive a power cut, and the Keeper, a helper made of written rules. It covers M0 and M1 in an emulator with an open system ROM, and the rule half of M5 except the listening test. It has not run on hardware and has no model. The table below is about the five earlier Shell programs.
+
 Five position-independent 68000 Shell programs exist: Pattern B, Weather Band, Harbor Survey, Low Water and After Hours. An interpreter on the host runs their instructions with simulated library calls and compares them with Rust.
 
 | Shown by the current tests | Not shown |
