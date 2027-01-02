@@ -11,7 +11,7 @@ cargo run --release --bin patternb build    # target/patternb/PatternB.adf
 cargo run --release --bin patternb verify   # plays it in the PUAE core and judges the result
 ~~~
 
-On a busy machine, PATTERNB_JOBS=1 runs one emulator at a time. At the desk, Z to M and Q to P are a piano, SPACE plays and stops, F3 asks the keeper for a bridge between two patterns, and CTRL S saves to the floppy. HELP lists the rest on two pages: blocks, transposing, rows in and out, undo and redo. See the [design guide](docs/design.md) and [how to put it on a real A500](docs/real-hardware.md).
+On a busy machine, PATTERNB_JOBS=1 runs one emulator at a time. At the desk, Z to M and Q to P are a piano, SPACE plays and stops, F3 asks the keeper for a bridge between two patterns, and CTRL S saves to the floppy. HELP lists the rest on two pages: blocks, transposing, rows in and out, undo and redo, and quick ways between places and patterns. F4 twice shapes a sound. Undo also reaches drafts: notes typed into one come back after another take. See the [design guide](docs/design.md) and [how to put it on a real A500](docs/real-hardware.md).
 
 ## Build the first Pattern B editor
 

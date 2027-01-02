@@ -19,9 +19,9 @@ Target: PAL A500, 68000 at 7.09 MHz, OCS, 512 KiB Chip RAM, one drive, nothing e
 
 | Item | Budget | Measured |
 | --- | --- | --- |
-| Memory, everything included | 512 KiB | about 434 KiB used, 78 KiB free |
+| Memory, everything included | 512 KiB | about 450 KiB used, 61 KiB free |
 | Boot block | 1024 bytes | 288 bytes |
-| Program | 64 KiB | about 40 KiB |
+| Program | 64 KiB | about 46 KiB |
 | Samples, 15 sounds | 128 KiB | 100,772 bytes |
 | Picture work per frame | 312 raster lines | ends by line 152 in the worst case seen |
 | Power on to music | 15 s | about 14 s with the bench ROM |
@@ -68,6 +68,30 @@ come from the left, bass and harmony from the right, as Paula wires them. Chords
 samples so harmony costs one voice. Peaks stay below clipping in the emulator's output. The
 mix was checked by analysis only. Nobody has listened to it yet.
 
+A note played by hand sounds as long as its key or the mouse button is down, at least a quarter of
+a second, and then fades in a sixth of one. Samples without a loop end by themselves.
+
+The musical tick is CIA timer A. Its work takes up to 2.5 ms longer while the beam draws the
+picture, so notes do not start when that work is done but 3.7 ms after the tick began, always.
+
+### Shaping a sound
+
+F4 lists the fifteen sounds, and F4 again opens the one under the cursor: loudness, tuning by
+eighths of a half step, slow start, fade away, wobble, and how much of the front is cut off. AS IT
+WAS BUILT undoes all of them at once. The shape belongs to the song, is saved with it, and is a
+step in the journal like any edit. It costs eight bytes a sound and no sample memory, because the
+player applies it to the volume and period it sends.
+
+### Why there is no sample loading
+
+An IFF 8SVX file would have to come from an AmigaDOS floppy. That needs a reader for that file
+system, a second disk in the only drive while the song is on the desk, and a place for the sample.
+About 60 KiB of Chip RAM is free, enough for one or two short samples. The harder half is keeping
+them. A song shelf is five tracks, and both copies of it are what makes a power cut harmless. A
+sample of 32 KiB would double every copy, and the disk has 42 tracks for saves. A song that opens
+without its sound is worse than a desk that says it has fifteen. So shaping was built, and loading
+was not.
+
 ## Input
 
 Everything works by keyboard and by mouse. F1 to F10 mean the same thing everywhere. ESC always
@@ -87,7 +111,10 @@ F1 and F3. The second page is for hands that know a tracker. Nobody has to open 
 | CTRL X C V, DEL | cut, copy, put down, clear |
 | CTRL up, down | a half step, with SHIFT an octave: the note, the block or the marked voice |
 | SHIFT or CTRL with RETURN, DEL | a row in, a row out: this voice, or all four |
-| CTRL - and = | rows the cursor moves after each cell |
+| ALT 0 to 9, CTRL - and = | rows the cursor moves after each cell: at once, or by the useful steps up to 16 |
+| SHIFT left, right | the place before or after |
+| CTRL left, right | the pattern before or after, by number, also one that has no place |
+| F4, F4 | the list of sounds, then the shape of one |
 | CTRL 1 to 4 | mute a voice |
 
 Three rules for every key:
@@ -98,21 +125,34 @@ Three rules for every key:
   left out.
 - The piano plays everywhere, also beside HELP and the panels. It writes only in the pattern.
 
-Every voice remembers its own sound and octave, and its heading shows the sound.
+Every voice remembers its own sound and octave, and its heading shows the sound. An effect is
+typed in one go: C 2 0, and the cursor is on the next row for the next one. The pointer hides while
+keys are used. The status line says LIVE IS ON when writing is armed and the music is stopped.
+
+### Messages
+
+A message answers one key or click. The next one that has nothing to say clears it, so that no
+message stays until it is false. `src/studio/trust.rs` holds a condition for every message, a unit
+test fails when one is missing, and random sessions check the condition after every key.
 
 ### Undo
 
 One journal holds every change to the song and the draft: cells, blocks, places, patterns, tempo,
-the name, and a kept bridge. A step is a head record and one record of twelve bytes for each
-longword that changed. There is room for 4096 records, 48 KiB. When it is full the oldest steps
-go, always whole. Opening a song empties it. Undo and redo wait while the keeper writes.
+the name, the shape of a sound, every draft the keeper makes, a draft let go and a bridge kept.
+ANOTHER TAKE over a draft you typed into is a step, and CTRL Z brings that draft back with your
+notes. The last eight takes also wait in a ring, each as you left it: CALL BACK A TAKE walks
+through them. Undo is a straight line: undoing goes back through drafts and song alike. A step is
+a head record and one record of twelve bytes for each longword that changed. There is room for
+4096 records, 48 KiB. When it is full the oldest steps go, always whole. Opening a song empties
+it, so opening asks first when the song or the draft is not saved. Undo and redo wait while the
+keeper writes.
 
 ## The keeper
 
 The collaborator is a small agent with a closed loop:
 
 1. Read: voices, roles, key and both patterns.
-2. Choose: one tool from a catalog of fifteen, and one of its four ways of working. The choice
+2. Choose: one tool from a catalog of sixteen, and one of its four ways of working. The choice
    is made by `policy_choose`.
 3. Check: unknown tool, held voice, spent budget and out of range cells are refused.
 4. Act: only in the draft slot. It cannot write to the song at all.
@@ -124,6 +164,12 @@ along the list for every part, so the takes differ and none has a part missing. 
 verdict: the ways used in that draft sink by one, never below -4, and the ones let go least often
 are tried first. FORGET WHAT I LET GO clears all of it. Taking a kept bridge out with undo puts
 its draft back on offer.
+
+READ WHAT IT DID lists every step of the draft with its reason, for as long as the draft is there.
+
+The four wishes do not share their steps. Each has its own plan and its own order of ideas for
+every part, so take 3 of one wish is not take 3 of another. `patternb verify` compares the same
+take across wishes, in both songs and where A and B are the same pattern.
 
 Chords and bass always come from the same bar of the same pattern. Tune notes that were moved are
 settled onto the chord on the two strong beats of each bar. `patternb verify` takes 24 drafts of
@@ -139,15 +185,15 @@ never says otherwise. Its rules are the plans and comments in `asm/studio/policy
 
 | | |
 | --- | --- |
-| In | `a0` points at an 80 byte context, to be read only |
-| Out | `d0` is a tool number, 0 to 15, where 0 means done; the low two bits of `d1` are the way |
+| In | `a0` points at a 96 byte context, to be read only |
+| Out | `d0` is a tool number, 0 to 16, where 0 means done; the low two bits of `d1` are the way |
 | May use | every register but `a7` |
 | Time | less than one frame |
 
 Context bytes: 0 brief, 1 take, 2 held voices as bits, 3 plan step, 4 last tool, 5 notes outside
-the key, 6 rubs, 7 tools used, 8 what was already mended, 16 to 79 a signed byte for each tool
-and way, from 0 down to -4. At most 20 tools are run for one draft. `patternb verify` swaps in hostile policies and
-checks that the gate around them holds.
+the key, 6 rubs, 7 tools used, 8 what was already mended, 16 to 95 a signed byte for each tool and
+way, from 0 down to -4. At most 20 tools are run for one draft. `patternb verify` swaps in hostile
+policies and checks that the gate around them holds.
 
 ## Files on the disk
 
@@ -159,8 +205,10 @@ checks that the gate around them holds.
 | 156 and 157 | the keeper's memory, two copies by turns |
 
 A save writes the older copy, reads it back, compares every byte, and only then points the shelf
-at it. If the newest copy is damaged later, the one before it opens. If pointing the shelf fails,
-the desk goes back to what the disk still says.
+at it. If both copies of the list of shelves are damaged, the desk makes it again from the songs,
+each of which carries its name, its number and the count of the save that wrote it, and says so.
+If the newest copy is damaged later, the one before it opens. If pointing the shelf fails, the
+desk goes back to what the disk still says.
 
 Every song carries a number that never changes, whatever it is called. A shelf is replaced
 without a question only if the song on the desk was opened from it or saved to it since the disk
@@ -169,9 +217,11 @@ disks made before the numbers get one when they are opened.
 
 A song file is 28,160 bytes, big endian: `PBS1`, a longword that makes the file sum to zero, a
 serial, tempo, ticks a row, places, patterns, a 20 byte title, flags for kept bridges, sound
-volumes, the song's number at byte 88, and the order at byte 128. Patterns follow from byte 1024, 64 rows of 4 cells, each
-cell a note (1 is C-1, 37 is off), a sound, an effect and its value. `patternb modules DIR`
-writes the two songs as M.K. modules.
+volumes, the song's number at byte 88, the count of saves on that disk at byte 96, the order at
+byte 128, and the shapes of the fifteen sounds at byte 192, eight bytes each. Files from before
+have zeros there, which is a sound as it was built. Patterns follow from byte 1024, 64 rows of 4
+cells, each cell a note (1 is C-1, 37 is off), a sound, an effect and its value. `patternb modules
+DIR` writes the two songs as M.K. modules.
 
 ## Title and media identity
 
