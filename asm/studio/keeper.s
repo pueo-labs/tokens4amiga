@@ -185,11 +185,7 @@ draft_follows:
 5:  st view_pattern
     st status_dirty
     st panel_dirty
-    bsr draw_log
-    cmpi.b #KEEPER_OFFER,keeper_state
-    seq d0
-    tst.b d0
-    rts
+    bra draw_log
 pattern_of_place:               | the pattern at this place of the song comes into view
     move.w song_place,d0
     lea song_order,a0

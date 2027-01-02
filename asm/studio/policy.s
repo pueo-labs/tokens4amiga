@@ -76,14 +76,15 @@ policy_choose:
     add.w d2,d2
     adda.w (a1,d2.w),a1
     | 3. Each take starts one further along the list of ideas for this part. Every eight takes
-    |    some lists shift against the others. Each wish has lists of its own, in its own order,
+    |    some lists shift against the others, but never the tunes: in strict turns an idea that
+    |    was just let go cannot come straight back. Each wish has lists of its own, in its own order,
     |    so the same take of two wishes never starts from the same idea.
     moveq #0,d4
     move.b K_TAKE(a0),d4
     moveq #0,d5
     move.b (a1)+,d5             | how many ideas
     moveq #0,d3
-    move.b (a1)+,d3             | does this list shift
+    move.b (a1)+,d3             | how far this list shifts
     move.w d4,d2
     lsr.w #3,d2
     mulu d3,d2
@@ -121,7 +122,7 @@ plans:
     .byte P_CHORDS_D,P_HALF_D,P_CALL_D,P_ANSWER_D,P_THIN_D,P_TUNE_D,P_WALK_D,0
     .byte P_BEAT_L,P_CHORDS_L,P_CALL_L,P_ANSWER_L,P_TUNE_L,P_RISE_L,P_WALK_L,0
     .byte P_CHORDS_T,P_TUNE_T,P_BEAT_T,P_CALL_T,P_ANSWER_T,P_END_T,0,0
-| How many ideas, whether the list shifts, then each idea as tool times four plus its way.
+| How many ideas, how far the list shifts, then each idea as tool times four plus its way.
 parts:
     .word 0
 .macro PART name
@@ -156,10 +157,10 @@ parts:
     PART ANSWER_T
     PART END_T
 | Chords, call and answer are Latin squares: in any row, four wishes name four different ways.
-part_CHORDS_A: .byte 4,0,T_HARMONY*4,T_HARMONY*4+3,T_HARMONY*4+1,T_HARMONY*4+2
-part_CHORDS_D: .byte 4,0,T_HARMONY*4+3,T_HARMONY*4,T_HARMONY*4+2,T_HARMONY*4+1
-part_CHORDS_L: .byte 4,0,T_HARMONY*4+1,T_HARMONY*4+2,T_HARMONY*4,T_HARMONY*4+3
-part_CHORDS_T: .byte 4,0,T_HARMONY*4+2,T_HARMONY*4+1,T_HARMONY*4+3,T_HARMONY*4
+part_CHORDS_A: .byte 4,1,T_HARMONY*4,T_HARMONY*4+3,T_HARMONY*4+1,T_HARMONY*4+2
+part_CHORDS_D: .byte 4,1,T_HARMONY*4+3,T_HARMONY*4,T_HARMONY*4+2,T_HARMONY*4+1
+part_CHORDS_L: .byte 4,1,T_HARMONY*4+1,T_HARMONY*4+2,T_HARMONY*4,T_HARMONY*4+3
+part_CHORDS_T: .byte 4,1,T_HARMONY*4+2,T_HARMONY*4+1,T_HARMONY*4+3,T_HARMONY*4
 part_CALL_A: .byte 3,0,T_CALL*4,T_CALL*4+3,T_CALL*4+1
 part_CALL_D: .byte 2,0,T_CALL*4+2,T_CALL*4
 part_CALL_L: .byte 3,0,T_CALL*4+3,T_CALL*4+1,T_CALL*4+2
@@ -168,19 +169,19 @@ part_ANSWER_A: .byte 3,0,T_ANSWER*4+3,T_ANSWER*4+1,T_ANSWER*4
 part_ANSWER_D: .byte 3,0,T_ANSWER*4+2,T_ANSWER*4+1,T_ANSWER*4
 part_ANSWER_L: .byte 3,0,T_ANSWER*4+1,T_ANSWER*4+3,T_ANSWER*4+2
 part_ANSWER_T: .byte 3,0,T_ANSWER*4+2,T_ANSWER*4,T_ANSWER*4+1
-part_REPLY: .byte 4,1,T_REPLY*4,T_REPLY*4+1,T_REPLY*4+2,T_REPLY*4+3
+part_REPLY: .byte 4,0,T_REPLY*4,T_REPLY*4+1,T_REPLY*4+2,T_REPLY*4+3
 part_TUNE_D: .byte 7,0,T_ECHO*4,T_CLIMB*4+1,T_ECHO*4+3,T_ECHO*4+2,T_CLIMB*4+3,T_ECHO*4+1,T_CLIMB*4
 part_TUNE_L: .byte 7,0,T_CLIMB*4,T_CLIMB*4+2,T_ECHO*4+2,T_CLIMB*4+3,T_ECHO*4,T_CLIMB*4+1,T_ECHO*4+3
-part_TUNE_T: .byte 4,1,T_TURN*4,T_TURN*4+2,T_TURN*4+1,T_TURN*4+3
-part_BEAT_A: .byte 4,1,T_BEAT*4,T_BEAT*4+2,T_BEAT*4+1,T_BEAT*4+3
-part_BEAT_L: .byte 4,1,T_BEAT*4+2,T_BEAT*4+3,T_BEAT*4,T_BEAT*4+1
+part_TUNE_T: .byte 4,0,T_TURN*4,T_TURN*4+2,T_TURN*4+1,T_TURN*4+3
+part_BEAT_A: .byte 4,2,T_BEAT*4,T_BEAT*4+2,T_BEAT*4+1,T_BEAT*4+3
+part_BEAT_L: .byte 4,2,T_BEAT*4+2,T_BEAT*4+3,T_BEAT*4,T_BEAT*4+1
 part_BEAT_T: .byte 5,0,T_HALF*4+3,T_BEAT*4+1,T_HALF*4,T_BEAT*4+2,T_HALF*4+1
-part_HALF_D: .byte 4,1,T_HALF*4,T_HALF*4+1,T_HALF*4+2,T_HALF*4+3
+part_HALF_D: .byte 4,2,T_HALF*4,T_HALF*4+1,T_HALF*4+2,T_HALF*4+3
 part_THIN_D: .byte 4,0,T_THIN*4,T_THIN*4+1,T_THIN*4+2,T_THIN*4+3
 part_END_A: .byte 5,0,T_FILL*4+2,T_FILL*4+3,T_SWELL*4+1,T_FILL*4,T_FILL*4+1
 part_END_T: .byte 4,0,T_FILL*4+3,T_FILL*4+1,T_FILL*4,T_FILL*4+2
 part_RISE_L: .byte 4,0,T_SWELL*4,T_FILL*4,T_SWELL*4+1,T_FILL*4+2
-part_WALK_A: .byte 4,0,T_WALK*4+1,T_WALK*4+2,T_WALK*4,T_WALK*4+3
-part_WALK_D: .byte 4,0,T_WALK*4+2,T_WALK*4+3,T_WALK*4+1,T_WALK*4
-part_WALK_L: .byte 4,0,T_WALK*4,T_WALK*4+1,T_WALK*4+3,T_WALK*4+2
+part_WALK_A: .byte 4,3,T_WALK*4+1,T_WALK*4+2,T_WALK*4,T_WALK*4+3
+part_WALK_D: .byte 4,3,T_WALK*4+2,T_WALK*4+3,T_WALK*4+1,T_WALK*4
+part_WALK_L: .byte 4,3,T_WALK*4,T_WALK*4+1,T_WALK*4+3,T_WALK*4+2
     .balign 2

@@ -316,10 +316,9 @@ redo_any:
     movea.l (sp)+,a0
     cmpi.b #STEP_KEEP,d4
     bcs say
-    move.l a0,-(sp)
+    movem.l d4/a0,-(sp)
     bsr draft_follows
-    movea.l (sp)+,a0
-    beq say
+    movem.l (sp)+,d4/a0
     cmpi.b #STEP_KEEP,d4
     beq say
 | What to say when a take has come or gone.
