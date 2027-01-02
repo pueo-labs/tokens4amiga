@@ -1,9 +1,12 @@
 //! Pattern B disk tool.
-use a500::studio::{adf, build, songs, synth};
+use a500::studio::{adf, build, export, songs, synth};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: patternb build                 make target/patternb/PatternB.adf
        patternb inspect DISK.adf      check the boot block and list the songs on a disk
+       patternb export DISK.adf       list the songs on a disk
+       patternb export DISK.adf SHELF|NAME OUT.mod
+                                      write a song as a module for ProTracker and other players
        patternb modules DIR           write the two songs as M.K. modules
        patternb play SCRIPT OUTDIR    boot the disk in an emulator and follow a script
        patternb verify [STAGE]        play the finished disk from cold boot to ending and check it";
@@ -20,6 +23,8 @@ fn run() -> Result<ExitCode, String> {
             println!("wrote {}", report.image.display());
         }
         ["inspect", path] => inspect(path)?,
+        ["export", path] => export(path, None)?,
+        ["export", path, which, out] => export(path, Some((which, out)))?,
         ["modules", dir] => {
             let bank = synth::bank();
             for song in [songs::last_tram(), songs::salt_and_neon()] {
@@ -61,9 +66,43 @@ fn inspect(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A song leaves the disk as a module; without a wish for one, say which there are.
+fn export(path: &str, wish: Option<(&str, &str)>) -> Result<(), String> {
+    let image = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let songs = export::songs_on(&image)?;
+    let list = || {
+        songs
+            .iter()
+            .map(|s| format!("{}: {}", s.place, s.title))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let Some((which, out)) = wish else {
+        println!("{}", list());
+        return Ok(());
+    };
+    let named = |s: &&export::Found| s.place == which || s.title.eq_ignore_ascii_case(which.trim());
+    let Some(song) = songs.iter().find(named) else {
+        return Err(format!(
+            "no song {which} on this disk. There are:\n{}",
+            list()
+        ));
+    };
+    if let Some(warning) = song.warning {
+        println!("{}: {warning}", song.title);
+    }
+    let made = export::export(song.file, &synth::bank())?;
+    std::fs::write(out, &made.module).map_err(|e| format!("{out}: {e}"))?;
+    println!("wrote {} to {out}, {} bytes", song.title, made.module.len());
+    for note in made.notes {
+        println!("  {note}");
+    }
+    Ok(())
+}
+
 /// Script lines: run N | tap KEY | chord KEY KEY | down KEY | up KEY | type LETTERS |
 /// move DX DY | click | rclick | eject | insert DISK | shot NAME | wav NAME | freeze FILE |
-/// thaw FILE | byte, word or long LABEL [OFFSET] | text LABEL SIZE | poke LABEL HEX.
+/// thaw FILE | byte, word or long LABEL [OFFSET] | text LABEL SIZE | dump LABEL OFFSET SIZE FILE | poke LABEL HEX.
 /// KEY is a libretro code or a single character.
 #[cfg(target_os = "linux")]
 fn play(script: &str, out: &str) -> Result<(), String> {
@@ -148,7 +187,8 @@ fn play(script: &str, out: &str) -> Result<(), String> {
                     .map_err(|e| e.to_string())?;
             }
             "word" | "long" | "byte" => {
-                let at = build::symbol(parts[1])? + parts.get(2).map_or(0, |o| o.parse().unwrap());
+                let offset = parts.get(2).map_or(0, |o| o.parse::<isize>().unwrap());
+                let at = build::symbol(parts[1])?.wrapping_add_signed(offset);
                 let size = match parts[0] {
                     "byte" => 1,
                     "word" => 2,
@@ -161,6 +201,11 @@ fn play(script: &str, out: &str) -> Result<(), String> {
                     "{} {} = {v} ({v:#x}) at frame {}",
                     parts[0], parts[1], m.frames
                 );
+            }
+            "dump" => {
+                let at = build::symbol(parts[1])? + number(2) as usize;
+                std::fs::write(parts[4], &m.ram()[at..at + number(3) as usize])
+                    .map_err(|e| e.to_string())?;
             }
             "text" => {
                 let at = build::symbol(parts[1])?;

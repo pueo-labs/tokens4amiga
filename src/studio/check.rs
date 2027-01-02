@@ -1,7 +1,7 @@
 //! Plays the finished disk in a full emulator, by key and mouse only, and judges the result
 //! from outside: memory, pictures and the disk file itself. Each stage is its own process,
 //! because the emulator core keeps its state in globals.
-use super::{adf, build, desk, songs, trust};
+use super::{adf, build, desk, modplay, songs, trust};
 use crate::retro::{BENCH_512K, LoadError, Machine, PUAE, STOCK_A500, key};
 use songs::{Cell, OFF, Pattern, ROWS, cells};
 use std::path::{Path, PathBuf};
@@ -31,6 +31,7 @@ const ROUNDS: &[&[&str]] = &[
     &["hands-1", "hands-2", "hands-3"],
     &["sounds", "quick", "lists"],
     &["lists-again", "lists-lost", "again"],
+    &["export"],
 ];
 
 pub(super) enum Fault {
@@ -141,6 +142,7 @@ pub fn stage(name: &str) -> ExitCode {
         "lists" => trust::lists(),
         "lists-again" => trust::lists_again(),
         "lists-lost" => trust::lists_lost(),
+        "export" => modplay::side_by_side(),
         _ => Err(Fault::Fail("no such stage".into())),
     };
     match result {

@@ -560,57 +560,9 @@ impl Song {
 
     /// A four-channel M.K. module other trackers can open.
     pub fn module(&self, bank: &[Instrument]) -> Vec<u8> {
-        let mut out = vec![0u8; 20];
-        out[..self.title.len().min(20)]
-            .copy_from_slice(&self.title.as_bytes()[..self.title.len().min(20)]);
-        for slot in 0..31 {
-            let mut head = [0u8; 30];
-            if let Some(i) = bank.get(slot) {
-                head[..i.name.len()].copy_from_slice(i.name.as_bytes());
-                head[22..24].copy_from_slice(&((i.data.len() / 2) as u16).to_be_bytes());
-                head[25] = i.volume;
-                let (at, length) = i.looped.unwrap_or((0, 2));
-                head[26..28].copy_from_slice(&((at / 2) as u16).to_be_bytes());
-                head[28..30].copy_from_slice(&((length / 2) as u16).to_be_bytes());
-            }
-            out.extend(head);
-        }
-        out.push(self.order.len() as u8);
-        out.push(127);
-        let mut order = self.order.clone();
-        order.resize(128, 0);
-        out.extend(&order);
-        out.extend(b"M.K.");
-        let used = usize::from(*self.order.iter().max().unwrap_or(&0)) + 1;
-        for (p, pattern) in self.patterns[..used].iter().enumerate() {
-            for (row, cells) in pattern.0.iter().enumerate() {
-                for (voice, c) in cells.iter().enumerate() {
-                    let period = match c.note {
-                        1..=36 => PERIODS[usize::from(c.note) - 1],
-                        _ => 0,
-                    };
-                    let (mut fx, mut param) = (c.effect, c.param);
-                    if c.note == OFF {
-                        (fx, param) = (0xc, 0);
-                    }
-                    // Modules keep the tempo in the first row, not in a header.
-                    if p == usize::from(self.order[0]) && row == 0 && voice == 1 && fx == 0 {
-                        (fx, param) = (0xf, self.tempo as u8);
-                    }
-                    let i = c.instrument;
-                    out.extend([
-                        i & 0xf0 | (period >> 8) as u8,
-                        period as u8,
-                        i << 4 | fx,
-                        param,
-                    ]);
-                }
-            }
-        }
-        for i in bank {
-            out.extend(i.data[..i.data.len() & !1].iter().map(|&b| b as u8));
-        }
-        out
+        super::export::export(&self.pack(), bank)
+            .expect("a song of ours can be written")
+            .module
     }
 }
 
