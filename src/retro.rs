@@ -292,6 +292,7 @@ impl Machine {
                 .map(|(k, v)| ((*k).into(), (*v).into()))
                 .collect(),
             directory: CString::new(directory.to_str().unwrap()).unwrap(),
+            format: s.format, // a second boot in one process does not tell it again
             ..State::default()
         };
         unsafe {
