@@ -7,10 +7,10 @@ use super::{adf, build, font};
 use crate::retro::key;
 use std::path::Path;
 
-const CTRL: u32 = key::LCTRL;
+pub(super) const CTRL: u32 = key::LCTRL;
 const MESSAGE: usize = 147;
 
-fn letter(c: char) -> u32 {
+pub(super) fn letter(c: char) -> u32 {
     u32::from(c)
 }
 
@@ -49,7 +49,7 @@ impl Desk {
         self.line("ui_mark", 14 + row * 8, 54, 80)
     }
     /// Large changes take a few frames before the words appear.
-    fn says(&mut self, words: &str) -> Step {
+    pub(super) fn says(&mut self, words: &str) -> Step {
         for _ in 0..15 {
             if self.message().contains(words) {
                 return Ok(());
@@ -62,20 +62,20 @@ impl Desk {
             format!("the screen says \"{seen}\", not \"{words}\""),
         )
     }
-    fn ctrl(&mut self, c: char) {
+    pub(super) fn ctrl(&mut self, c: char) {
         self.m.chord(CTRL, letter(c));
     }
-    fn letters(&mut self, text: &str) {
+    pub(super) fn letters(&mut self, text: &str) {
         for c in text.chars() {
             self.m.tap(letter(c));
         }
     }
-    fn press(&mut self, code: u32, times: usize) {
+    pub(super) fn press(&mut self, code: u32, times: usize) {
         for _ in 0..times {
             self.m.tap(code);
         }
     }
-    fn blank(&mut self) -> Step {
+    pub(super) fn blank(&mut self) -> Step {
         self.open(4)?;
         self.m.tap(key::ESCAPE);
         ensure(
@@ -84,23 +84,23 @@ impl Desk {
         )
     }
     /// The pattern under the cursor.
-    fn here(&self) -> Pattern {
+    pub(super) fn here(&self) -> Pattern {
         self.pattern(usize::from(self.byte("play_pattern")))
     }
     /// Everything of the song that undo promises to bring back.
-    fn kept(&self) -> Vec<u8> {
+    pub(super) fn kept(&self) -> Vec<u8> {
         self.song()[12..1024 + songs::PATTERNS * 1024].to_vec()
     }
-    fn song_row(&mut self, row: u16) -> Step {
+    pub(super) fn song_row(&mut self, row: u16) -> Step {
         self.panel(5);
         self.row(row)
     }
-    fn title_text(&self) -> String {
+    pub(super) fn title_text(&self) -> String {
         String::from_utf8_lossy(&self.bytes("song_header", 20, 20))
             .trim_end()
             .into()
     }
-    fn rename(&mut self, name: &str) -> Step {
+    pub(super) fn rename(&mut self, name: &str) -> Step {
         self.song_row(10)?;
         self.m.tap(key::RETURN);
         self.letters(&name.to_lowercase());
@@ -110,7 +110,7 @@ impl Desk {
             format!("the name became {}", self.title_text()),
         )
     }
-    fn ask(&mut self) -> Step {
+    pub(super) fn ask(&mut self) -> Step {
         self.panel(3);
         self.row(8)?;
         self.m.tap(key::RETURN);
@@ -118,7 +118,7 @@ impl Desk {
         self.m.run(8); // the panel and the words follow the state within a few frames
         Ok(())
     }
-    fn brief(&mut self, brief: u8) -> Step {
+    pub(super) fn brief(&mut self, brief: u8) -> Step {
         self.panel(3);
         self.row(5)?;
         for _ in 0..4 {
@@ -134,7 +134,7 @@ impl Desk {
     }
 }
 
-fn note(name: &str) -> u8 {
+pub(super) fn note(name: &str) -> u8 {
     songs::note(name).expect("a note")
 }
 
@@ -299,7 +299,7 @@ pub(super) fn old_disk() -> Step {
     let mut d = Desk::start_on("old-disk", &path)?;
     ensure(d.word("memory_nights") == 8, "the nights were not read")?;
     ensure(
-        d.bytes("memory_tastes", 0, 64).iter().all(|&b| b == 0),
+        d.bytes("memory_tastes", 0, 80).iter().all(|&b| b == 0),
         "old likings still count",
     )?;
     d.open(5)?;
@@ -656,10 +656,19 @@ pub(super) fn arranging() -> Step {
     past.push(d.kept());
     d.say("places, patterns, tempo, speed, clearing, a name and a kept bridge: eleven steps");
 
+    let asked = past.len() - 3; // here the draft came, a step that leaves the song alone
     for (n, was) in past.iter().enumerate().rev().skip(1) {
         d.ctrl('z');
+        if n == asked - 1 {
+            ensure(
+                d.kept() == past[asked] && d.byte("keeper_state") == 0,
+                "undoing the question did not only put the draft away",
+            )?;
+            d.says("THE DRAFT IS PUT AWAY")?;
+            d.ctrl('z');
+        }
         ensure(d.kept() == *was, format!("undo went wrong at step {n}"))?;
-        if n == past.len() - 3 {
+        if n == asked {
             ensure(
                 d.byte("keeper_state") == 2 && d.word("memory_kept") == 0,
                 "taking a bridge out did not offer the draft again",
@@ -668,12 +677,24 @@ pub(super) fn arranging() -> Step {
         }
         let order = d.bytes("song_header", 128, 64);
         ensure(
-            d.byte("play_pattern") == order[usize::from(d.word("song_place"))],
-            "the pattern in view is not the one of this place",
+            d.byte("play_pattern")
+                == if n == asked {
+                    DRAFT as u8
+                } else {
+                    order[usize::from(d.word("song_place"))]
+                },
+            "the pattern in view is not the one of this place, or the draft on offer",
         )?;
     }
     for (n, was) in past.iter().enumerate().skip(1) {
         d.ctrl('y');
+        if n == asked + 1 {
+            ensure(
+                d.kept() == past[asked] && d.byte("keeper_state") == 2,
+                "redoing the question did not only bring the draft",
+            )?;
+            d.ctrl('y');
+        }
         ensure(d.kept() == *was, format!("redo went wrong at step {n}"))?;
     }
     ensure(
@@ -696,17 +717,19 @@ pub(super) fn arranging() -> Step {
     let unsaved = d.byte("unsaved");
     d.letters("z");
     ensure(d.byte("unsaved") == unsaved, "a draft counts as the song")?;
-    d.ctrl('z');
-    d.letters("z");
-    d.ask()?;
     let (draft, song) = (d.pattern(DRAFT), d.kept());
+    d.ask()?;
+    let next = d.pattern(DRAFT);
     d.ctrl('z');
     ensure(
-        d.pattern(DRAFT) == draft && d.kept() != song,
-        "undo changed a new draft with an old one's edit",
+        d.pattern(DRAFT) == draft && d.kept() == song,
+        "undo did not bring back the draft before this one, as it was",
     )?;
     d.ctrl('y');
-    ensure(d.kept() == song, "redo after that is not exact")?;
+    ensure(
+        d.pattern(DRAFT) == next && d.kept() == song,
+        "redo after that is not exact",
+    )?;
 
     // while the keeper reads and writes, the hand waits
     d.panel(3);
@@ -740,7 +763,7 @@ pub(super) fn arranging() -> Step {
         d.m.run(8);
     }
     d.m.tap(key::RETURN);
-    d.says("ALL 26 PATTERNS ARE IN USE")?;
+    d.says("ALL 26 ARE IN USE, BUT PATTERN 00 HAS NO PLACE")?;
     d.panel(3);
     d.row(8)?;
     d.m.tap(key::RETURN);
@@ -749,11 +772,21 @@ pub(super) fn arranging() -> Step {
         d.byte("keeper_state") == 0,
         "the keeper drafts what it cannot keep",
     )?;
-    d.says("NO ROOM TO KEEP A BRIDGE")?;
-    // and there is a way out: undo one, or clear a pattern that has no place
-    d.ctrl('z');
+    d.says("HAS NO PLACE")?;
+    // and the two ways out work: clear the pattern it names, or undo one copy
+    d.m.tap(key::ESCAPE);
+    while d.byte("play_pattern") != 0 {
+        d.m.chord(CTRL, key::LEFT);
+    }
+    d.song_row(9)?;
+    d.m.tap(key::RETURN);
+    d.says("PATTERN CLEARED")?;
     d.ask()?;
-    d.say("with all 26 patterns used the keeper says so first, and one undo makes room");
+    d.ctrl('z'); // the question
+    d.ctrl('z'); // the clearing
+    d.ctrl('z'); // the last copy
+    d.ask()?;
+    d.say("with all 26 patterns used the keeper says so first; clearing the one it names, or an undo, makes room");
     Ok(())
 }
 
@@ -948,9 +981,11 @@ pub struct Measure {
     pub at_home: usize,
     /// Tune a half step from the bass on a beat.
     pub rubs: usize,
+    /// Bass struck on a beat of the last bar, a half step from the root, third or fifth there.
+    pub low: usize,
 }
 
-fn struck(c: &Cell) -> bool {
+pub(super) fn struck(c: &Cell) -> bool {
     c.instrument != 0 && c.note != 0 && c.note != OFF
 }
 
@@ -971,14 +1006,27 @@ pub fn measure(p: &Pattern, key: [bool; 12]) -> Measure {
         strong: 0,
         at_home: 0,
         rubs: 0,
+        low: 0,
     };
-    let (mut chord, mut bass, mut lead) = (0u8, 0u8, 0u8);
+    let (mut chord, mut third, mut bass, mut lead) = (0u8, 3u8, 0u8, 0u8);
     for (row, cells) in p.0.iter().enumerate() {
         if struck(&cells[2]) {
             chord = cells[2].note;
+            third = if cells[2].instrument == 9 { 4 } else { 3 };
         }
         if struck(&cells[1]) {
             bass = cells[1].note;
+            let above = (bass + 48 - chord) % 12;
+            let tones = [0, third, 7];
+            m.low += usize::from(
+                row >= 48
+                    && row % 4 == 0
+                    && chord != 0
+                    && !tones.contains(&above)
+                    && tones
+                        .iter()
+                        .any(|t| [1, 11].contains(&((above + 12 - t) % 12))),
+            );
         }
         let tune = struck(&cells[3]) && cells[3].instrument != 15;
         if tune {
@@ -1000,7 +1048,7 @@ pub fn measure(p: &Pattern, key: [bool; 12]) -> Measure {
     m
 }
 
-fn cells_apart(a: &Pattern, b: &Pattern, voices: std::ops::Range<usize>) -> usize {
+pub(super) fn cells_apart(a: &Pattern, b: &Pattern, voices: std::ops::Range<usize>) -> usize {
     (0..ROWS)
         .flat_map(|r| voices.clone().map(move |v| (r, v)))
         .filter(|&(r, v)| a.0[r][v] != b.0[r][v])
@@ -1011,7 +1059,7 @@ fn cells_apart(a: &Pattern, b: &Pattern, voices: std::ops::Range<usize>) -> usiz
 /// one press forgets it all.
 pub(super) fn taste() -> Step {
     let mut d = Desk::start("taste")?;
-    let tastes = |d: &Desk| d.bytes("memory_tastes", 0, 64);
+    let tastes = |d: &Desk| d.bytes("memory_tastes", 0, 80);
     d.ask()?;
     let first = d.pattern(DRAFT);
     for _ in 0..19 {
@@ -1031,7 +1079,7 @@ pub(super) fn taste() -> Step {
     let full = measure(&first, key);
     let mut used = Vec::new();
     for round in 0..12 {
-        let ways = d.bytes("used_shapes", 0, 16);
+        let ways = d.bytes("used_shapes", 0, 20);
         d.row(13)?;
         d.m.tap(key::RETURN);
         ensure(d.byte("keeper_state") == 0, "letting go kept the draft")?;
@@ -1052,7 +1100,7 @@ pub(super) fn taste() -> Step {
         )?;
     }
     // the tune idea just let go does not come straight back
-    let tune = |w: &[u8]| (w[5], w[6], w[15]);
+    let tune = |w: &[u8]| (w[5], w[6], w[15], w[16]);
     ensure(
         used.windows(2).all(|w| tune(&w[0]) != tune(&w[1])),
         "an idea came back right after it was let go",
@@ -1084,7 +1132,7 @@ pub(super) fn taste() -> Step {
     let at =
         (build::MEMORY_TRACK + side) * adf::TRACK + d.at("memory_tastes") - d.at("memory_block");
     ensure(
-        file[at..at + 64].iter().all(|&b| b == 0),
+        file[at..at + 80].iter().all(|&b| b == 0),
         "the disk still remembers",
     )?;
     d.say("FORGET clears every trace, here and on the disk, and a save names the unkept draft");
@@ -1131,6 +1179,10 @@ pub(super) fn variety(name: &'static str, brief: u8) -> Step {
             format!("take {} is thin: {m:?}", n + 1),
         )?;
         ensure(m.rubs <= 2, format!("take {} rubs: {m:?}", n + 1))?;
+        ensure(
+            m.low == 0,
+            format!("take {}: the bass walks against the chord: {m:?}", n + 1),
+        )?;
     }
     for (n, p) in takes.iter().enumerate() {
         if let Some(twin) = takes[..n].iter().position(|q| q == p) {
@@ -1149,6 +1201,9 @@ pub(super) fn variety(name: &'static str, brief: u8) -> Step {
         .windows(2)
         .map(|w| cells_apart(&w[0], &w[1], 3..4))
         .collect();
+    if std::env::var_os("PATTERNB_TAKES").is_some() {
+        println!("  apart: {next:?}, tune {tune:?}");
+    }
     let (least, least_tune) = (*next.iter().min().unwrap(), *tune.iter().min().unwrap());
     let mean = next.iter().sum::<usize>() / next.len();
     let strong: usize = all.iter().map(|m| m.strong).sum();

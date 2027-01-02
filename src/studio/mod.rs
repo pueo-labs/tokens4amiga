@@ -9,3 +9,5 @@ pub mod desk;
 pub mod font;
 pub mod songs;
 pub mod synth;
+#[cfg(target_os = "linux")]
+pub mod trust;

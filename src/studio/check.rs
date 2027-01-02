@@ -1,7 +1,7 @@
 //! Plays the finished disk in a full emulator, by key and mouse only, and judges the result
 //! from outside: memory, pictures and the disk file itself. Each stage is its own process,
 //! because the emulator core keeps its state in globals.
-use super::{adf, build, desk, songs};
+use super::{adf, build, desk, songs, trust};
 use crate::retro::{BENCH_512K, LoadError, Machine, PUAE, STOCK_A500, key};
 use songs::{Cell, OFF, Pattern, ROWS, cells};
 use std::path::{Path, PathBuf};
@@ -26,7 +26,11 @@ const ROUNDS: &[&[&str]] = &[
     &["after-cut", "blocks", "arranging"],
     &["old-disk", "live", "mouse"],
     &["taste", "variety-answer", "variety-down"],
-    &["variety-lift", "variety-turn"],
+    &["variety-lift", "variety-turn", "nothing-lost"],
+    &["wishes-tram", "wishes-salt", "wishes-alike"],
+    &["hands-1", "hands-2", "hands-3"],
+    &["sounds", "quick", "lists"],
+    &["lists-again", "lists-lost", "again"],
 ];
 
 pub(super) enum Fault {
@@ -124,6 +128,19 @@ pub fn stage(name: &str) -> ExitCode {
         "variety-down" => desk::variety("variety-down", 1),
         "variety-lift" => desk::variety("variety-lift", 2),
         "variety-turn" => desk::variety("variety-turn", 3),
+        "nothing-lost" => trust::nothing_lost(),
+        "wishes-tram" => trust::wishes("wishes-tram", 2, false),
+        "wishes-salt" => trust::wishes("wishes-salt", 3, false),
+        "wishes-alike" => trust::wishes("wishes-alike", 3, true),
+        "hands-1" => trust::sessions("hands-1", hands(11), 700),
+        "hands-2" => trust::sessions("hands-2", hands(2027), 700),
+        "hands-3" => trust::sessions("hands-3", hands(68000), 700),
+        "sounds" => trust::sounds(),
+        "again" => trust::again(),
+        "quick" => trust::quick(),
+        "lists" => trust::lists(),
+        "lists-again" => trust::lists_again(),
+        "lists-lost" => trust::lists_lost(),
         _ => Err(Fault::Fail("no such stage".into())),
     };
     match result {
@@ -137,6 +154,15 @@ pub fn stage(name: &str) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// PATTERNB_SEED=N gives the random hands other keys than the usual ones.
+fn hands(usual: u32) -> u32 {
+    std::env::var("PATTERNB_SEED")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .filter(|&n| n != 0)
+        .unwrap_or(usual)
 }
 
 /// A running machine with the program's labels at hand.
@@ -310,7 +336,7 @@ impl Desk {
             d.long("song_opened") == was + 1
         })?;
         self.until("the drive to stop", 100, |d| d.byte("drive_running") == 0)?;
-        self.m.run(5);
+        self.m.run(20); // the desk is drawn and the cursor settles
         Ok(())
     }
     pub fn save(&mut self, shelf: u16) -> Step {
@@ -458,7 +484,7 @@ impl Desk {
             self.song() == song_before,
             "the song changed while only a draft was asked for",
         )?;
-        let used = self.word("tools_used");
+        let used = self.long("tools_used");
         judge(&Claim {
             a: &a,
             b: &b,
@@ -478,6 +504,7 @@ impl Desk {
     pub fn finish_draft(&mut self) -> Step {
         self.until("the keeper to start", 20, |d| d.byte("keeper_state") == 1)?;
         self.until("the keeper to finish", 900, |d| d.byte("keeper_state") != 1)?;
+        self.m.run(8); // the view, the panel and the words follow within a few frames
         ensure(self.byte("keeper_state") == 2, "the keeper gave up")
     }
 }
@@ -641,7 +668,7 @@ fn morning() -> Step {
     ensure(d.word("memory_nights") == 2, "the nights are not counted")?;
     ensure(d.word("memory_kept") == 1, "the kept bridge was forgotten")?;
     ensure(
-        d.bytes("memory_tastes", 0, 64).iter().all(|&b| b == 0),
+        d.bytes("memory_tastes", 0, 80).iter().all(|&b| b == 0),
         "the keeper learned something though nothing was let go",
     )?;
     d.open(5)?;
@@ -768,18 +795,22 @@ fn rogue() -> Step {
     plug(&mut d, 8); // only ever drum fills, while the drums are held
     d.m.tap(key::RETURN);
     d.until("the keeper to start", 20, |d| d.byte("keeper_state") == 1)?;
-    d.until("the end of the budget", 1500, |d| {
-        d.byte("keeper_state") != 1
-    })?;
+    let a = d.pattern(usize::from(d.byte("draft_source")));
+    let mut looks = 0;
+    while d.byte("keeper_state") == 1 {
+        let draft = d.pattern(DRAFT);
+        ensure(
+            (0..ROWS).all(|r| a.0[r][0] == draft.0[r][0]),
+            "a held voice was written",
+        )?;
+        looks += 1;
+        ensure(looks < 300, "the budget never ended")?;
+        d.m.run(5);
+    }
+    ensure(looks > 10, "the keeper was not seen at work")?;
     ensure(
         d.bytes("keeper_context", 7, 1)[0] == BUDGET,
         "the budget was not the limit",
-    )?;
-    let a = d.pattern(usize::from(d.byte("draft_source")));
-    let draft = d.pattern(DRAFT);
-    ensure(
-        (0..ROWS).all(|r| a.0[r][0] == draft.0[r][0]),
-        "a held voice was written",
     )?;
     ensure(d.song() == before, "the song changed")?;
     d.say("a policy that never finishes runs out of budget and cannot touch a held voice");
@@ -1125,7 +1156,7 @@ mod tests {
     /// The line under the pattern holds 77 characters; the title lines hold 80.
     #[test]
     fn every_message_fits_its_line() {
-        let source = ["words", "keeper", "title"]
+        let source = ["words", "keeper_words", "title"]
             .map(|f| std::fs::read_to_string(format!("asm/studio/{f}.s")).unwrap())
             .concat();
         let mut seen = 0;
