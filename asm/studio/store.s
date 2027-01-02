@@ -205,13 +205,17 @@ open_blank:
     lea m_blank,a0
     jra say
 
-| A name for a new song, from two short lists, that none of the shelves has. d0 = its id.
+| A name for a new song, from two short lists, that neither the new song before it nor any of the
+| shelves has. d0 = its id.
 new_name:
     movem.l d2-d4/a2,-(sp)
     move.l d0,d4
     swap d4
     eor.w d0,d4
-1:  lea song_store+H_TITLE,a1
+1:  cmp.b last_name,d4
+    jne 11f
+    addi.w #17,d4
+11: lea song_store+H_TITLE,a1
     move.w d4,d0
     lea name_first(pc),a0
     jbsr name_word
@@ -236,6 +240,7 @@ new_name:
     jra 1b
 6:  lea 20(a2),a2
     dbra d3,4b
+    move.b d4,last_name
     movem.l (sp)+,d2-d4/a2
     rts
 name_word:                      | a0 = sixteen words that end in zero, d0 = which

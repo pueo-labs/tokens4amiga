@@ -69,6 +69,7 @@ tastes_of: .space 1           | counts the disks whose memory was read, for undo
 steps_top: .space 1
 ideas_skipped: .space 1         | ideas passed over because they had come before
 tried_again: .space 1
+last_name: .space 1             | which pair of words the last new song got
 new_take: .space 1              | 0 when this draft had come before
 open_first: .space 1          | the shelf to open as soon as the desk is there, plus one
 borrowed: .space 1
