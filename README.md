@@ -2,7 +2,16 @@
 
 68000 assembly language model and agent experiments for Amiga, with a Rust host toolkit.
 
-**Status: silent Pattern B editor and Hunk inspector.** Native 68000 instructions edit four channel masks across eight rows. A Rust interpreter replays the packed program with simulated Shell calls. A real operating-system boot, Paula playback, inference and physical hardware remain unverified. This is independent homebrew, not affiliated with or endorsed by the hardware makers.
+**Status: a bootable Pattern B disk, tested in an emulator only, plus the first small experiments.** The disk is a four voice music desk for a stock PAL A500 with 512 KiB. Its helper, the keeper, follows authored rules in 68000 code. There is no trained model on it. Nobody has run it on hardware or judged its sound by ear yet. The Shell programs below are earlier and smaller: a silent editor of channel masks and a Hunk inspector, replayed in a Rust interpreter with simulated Shell calls. This is independent homebrew, not affiliated with or endorsed by the hardware makers.
+
+## The Pattern B disk
+
+~~~sh
+cargo run --release --bin patternb build    # target/patternb/PatternB.adf
+cargo run --release --bin patternb verify   # plays it in the PUAE core and judges the result
+~~~
+
+On a busy machine, PATTERNB_JOBS=1 runs one emulator at a time. At the desk, Z to M and Q to P are a piano, SPACE plays and stops, F3 asks the keeper for a bridge between two patterns, and CTRL S saves to the floppy. HELP lists the rest on two pages: blocks, transposing, rows in and out, undo and redo. See the [design guide](docs/design.md) and [how to put it on a real A500](docs/real-hardware.md).
 
 ## Build the first Pattern B editor
 
