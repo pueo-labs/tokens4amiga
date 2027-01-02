@@ -411,6 +411,36 @@ pub(super) fn nothing_lost() -> Step {
         }
         d.m.tap(key::DOWN);
     }
+    // the longest counts behind every sentence: none may be cut off at the edge
+    let (card, first) = (d.at("card_steps"), d.bytes("card_steps", 0, 4));
+    for shape in 4..TOOLS as u8 * 4 {
+        for more in [0x00, 0x40, 0x80] {
+            d.m.poke(card, &[shape, more, 0x81, 0x00]); // eight settled, 256 cells
+            if d.step_words(0).words.starts_with("LISTEN") {
+                // it has one way, counts tries, and moves no note
+                d.m.poke(card, &[shape / 4 * 4, 0, 0x01, 0x00]);
+            }
+            d.m.tap(key::DOWN);
+            d.m.tap(key::UP);
+            d.m.run(4);
+            let (full, words) = (d.message(), d.step_words(0).words);
+            let words = words.replace('\t', "  ");
+            let rest = full.strip_prefix(&format!("01  {}", words.trim_end()));
+            ensure(
+                rest.is_some_and(|r| {
+                    ["", "  CELLS: 256", " 256"].iter().any(|cells| {
+                        r.strip_prefix(", OCTAVE DOWN")
+                            .or(r.strip_prefix(", OCTAVE UP"))
+                            .unwrap_or(r)
+                            .strip_prefix(cells)
+                            .is_some_and(|r| r.is_empty() || r == "  ON CHORD: 8")
+                    })
+                }),
+                format!("a step is cut off: {full:?}"),
+            )?;
+        }
+    }
+    d.m.poke(card, &first);
     d.m.tap(key::ESCAPE);
     ensure(d.word("panel") == 0, "ESC did not go back to the keeper")?;
     d.say(&format!("all {count} steps of a take can be read again"));

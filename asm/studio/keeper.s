@@ -2261,6 +2261,7 @@ log_tool:
     jra log_line
 9:  rts
 
+.equ LINE_FITS, 77              | a message begins at column 3 of 80
 | d0 = number of a step on the card, from 0. a0 = it in words: name, what it did, and why.
 step_line:
     movem.l d2-d4/a1,-(sp)
@@ -2294,22 +2295,34 @@ step_line:
     tst.b d3
     jpl 43f
 42: jbsr add_text
-43: move.w d4,d0
+43: moveq #1,d2                 | both counts. What does not fit whole is left out, cells first
+    move.l a2,-(sp)
+44: movea.l (sp),a2
+    tst.w d2
+    jmi 48f
+    jeq 46f
+    move.w d4,d0
     andi.w #0x0fff,d0
     lea n_cells,a0
     move.w d3,d1                | it says for itself what it counts
     lsr.w #8,d1
     cmpi.w #T_HEAR*4,d1
-    jeq 44f
+    jeq 45f
     jbsr add_text
-44: jbsr add_number
+45: jbsr add_number
+46: move.w d4,d0
     moveq #SETTLED_AT,d1
-    lsr.w d1,d4
-    jeq 5f
+    lsr.w d1,d0
+    jeq 47f
+    move.w d0,-(sp)
     lea n_settled,a0
     jbsr add_text
-    move.w d4,d0
+    move.w (sp)+,d0
     jbsr add_number
+47: subq.w #1,d2
+    cmpa.l #line_buffer+LINE_FITS,a2
+    jhi 44b
+48: addq.l #4,sp
 5:  clr.b (a2)+
     lea line_buffer,a0
     movem.l (sp)+,d2-d4/a1
