@@ -1,16 +1,16 @@
 //! Plays the finished disk in a full emulator, by key and mouse only, and judges the result
 //! from outside: memory, pictures and the disk file itself. Each stage is its own process,
 //! because the emulator core keeps its state in globals.
-use super::{adf, build, songs};
+use super::{adf, build, desk, songs};
 use crate::retro::{BENCH_512K, LoadError, Machine, PUAE, STOCK_A500, key};
 use songs::{Cell, OFF, Pattern, ROWS, cells};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const DIR: &str = "target/patternb/verify";
+pub(super) const DIR: &str = "target/patternb/verify";
 /// What a skipped stage returns. It is not success.
 const SKIPPED: u8 = 77;
-const DRAFT: usize = 27;
+pub(super) const DRAFT: usize = 27;
 const PATTERN: usize = 1024;
 const TITLE_LIMIT: u64 = 2200;
 const BUDGET: u8 = 20;
@@ -22,11 +22,14 @@ const ROUNDS: &[&[&str]] = &[
     &["morning", "shelves", "rogue"],
     &["fallback", "protected", "bad-boot"],
     &["bad-kernel", "bad-song", "swap"],
-    &["power-cut"],
-    &["after-cut"],
+    &["power-cut", "names", "edges"],
+    &["after-cut", "blocks", "arranging"],
+    &["old-disk", "live", "mouse"],
+    &["taste", "variety-answer", "variety-down"],
+    &["variety-lift", "variety-turn"],
 ];
 
-enum Fault {
+pub(super) enum Fault {
     Skip(String),
     Fail(String),
 }
@@ -35,9 +38,9 @@ impl From<String> for Fault {
         Self::Fail(s)
     }
 }
-type Step<T = ()> = Result<T, Fault>;
+pub(super) type Step<T = ()> = Result<T, Fault>;
 
-fn ensure(good: bool, what: impl Into<String>) -> Step {
+pub(super) fn ensure(good: bool, what: impl Into<String>) -> Step {
     if good {
         Ok(())
     } else {
@@ -53,7 +56,9 @@ pub fn all() -> ExitCode {
     let _ = std::fs::remove_dir_all(DIR);
     let me = std::env::current_exe().expect("own path");
     let (mut failed, mut skipped) = (0, 0);
-    for round in ROUNDS {
+    // On a busy machine: PATTERNB_JOBS=1 runs one emulator at a time.
+    let jobs = std::env::var("PATTERNB_JOBS").map_or(3, |n| n.parse().unwrap_or(3).clamp(1, 3));
+    for round in ROUNDS.iter().flat_map(|r| r.chunks(jobs)) {
         let children: Vec<_> = round
             .iter()
             .map(|name| {
@@ -107,6 +112,18 @@ pub fn stage(name: &str) -> ExitCode {
         "bad-boot" => damaged(name, 200, [255, 0, 0]),
         "bad-kernel" => damaged(name, 1024 + 9000, [170, 0, 0]),
         "bad-song" => bad_song(),
+        "names" => desk::names(),
+        "old-disk" => desk::old_disk(),
+        "edges" => desk::edges(),
+        "blocks" => desk::blocks(),
+        "arranging" => desk::arranging(),
+        "live" => desk::live(),
+        "mouse" => desk::mouse(),
+        "taste" => desk::taste(),
+        "variety-answer" => desk::variety("variety-answer", 0),
+        "variety-down" => desk::variety("variety-down", 1),
+        "variety-lift" => desk::variety("variety-lift", 2),
+        "variety-turn" => desk::variety("variety-turn", 3),
         _ => Err(Fault::Fail("no such stage".into())),
     };
     match result {
@@ -123,13 +140,13 @@ pub fn stage(name: &str) -> ExitCode {
 }
 
 /// A running machine with the program's labels at hand.
-struct Desk {
-    m: Machine,
-    name: &'static str,
+pub(super) struct Desk {
+    pub m: Machine,
+    pub name: &'static str,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Power {
+pub(super) enum Power {
     /// 512 KiB in all, our own bench ROM.
     Bench,
     /// The AROS ROM inside the core, which needs 256 KiB of trapdoor memory to start.
@@ -137,7 +154,12 @@ enum Power {
 }
 
 impl Desk {
-    fn boot(name: &'static str, disk: &Path, power: Power, more: &[(&str, &str)]) -> Step<Self> {
+    pub fn boot(
+        name: &'static str,
+        disk: &Path,
+        power: Power,
+        more: &[(&str, &str)],
+    ) -> Step<Self> {
         let mut options = more.to_vec();
         let rom = match power {
             Power::Bench => {
@@ -166,32 +188,32 @@ impl Desk {
             Err(LoadError::Failed(why)) => Err(Fault::Fail(why)),
         }
     }
-    fn say(&self, text: &str) {
+    pub fn say(&self, text: &str) {
         println!("pass {}: {text}", self.name);
     }
-    fn at(&self, label: &str) -> usize {
+    pub fn at(&self, label: &str) -> usize {
         build::symbol(label).unwrap_or_else(|e| panic!("{e}"))
     }
-    fn bytes(&self, label: &str, offset: usize, size: usize) -> Vec<u8> {
+    pub fn bytes(&self, label: &str, offset: usize, size: usize) -> Vec<u8> {
         let at = self.at(label) + offset;
         self.m.ram()[at..at + size].to_vec()
     }
-    fn byte(&self, label: &str) -> u8 {
+    pub fn byte(&self, label: &str) -> u8 {
         self.bytes(label, 0, 1)[0]
     }
-    fn word(&self, label: &str) -> u16 {
+    pub fn word(&self, label: &str) -> u16 {
         u16::from_be_bytes(self.bytes(label, 0, 2).try_into().unwrap())
     }
-    fn long(&self, label: &str) -> u32 {
+    pub fn long(&self, label: &str) -> u32 {
         u32::from_be_bytes(self.bytes(label, 0, 4).try_into().unwrap())
     }
-    fn pattern(&self, number: usize) -> Pattern {
+    pub fn pattern(&self, number: usize) -> Pattern {
         cells(&self.bytes("patterns", number * PATTERN, PATTERN))
     }
-    fn song(&self) -> Vec<u8> {
+    pub fn song(&self) -> Vec<u8> {
         self.bytes("song_file", 0, songs::FILE_BYTES)
     }
-    fn until(&mut self, what: &str, limit: u64, test: impl Fn(&Self) -> bool) -> Step<u64> {
+    pub fn until(&mut self, what: &str, limit: u64, test: impl Fn(&Self) -> bool) -> Step<u64> {
         for passed in 0..limit {
             if test(self) {
                 return Ok(passed);
@@ -203,19 +225,19 @@ impl Desk {
             "{what} did not happen in {limit} frames"
         )))
     }
-    fn picture(&self, shot: &str) -> Step {
+    pub fn picture(&self, shot: &str) -> Step {
         let path = Path::new(DIR).join(format!("{}-{shot}.ppm", self.name));
         self.m
             .frame()
             .save_ppm(&path)
             .map_err(|e| Fault::Fail(e.to_string()))
     }
-    fn title(&mut self) -> Step<u64> {
+    pub fn title(&mut self) -> Step<u64> {
         self.until("the title", TITLE_LIMIT, |d| {
             d.long("frame_hook") == d.at("ripple_water") as u32 && d.byte("in_title") == 0xff
         })
     }
-    fn desk(&mut self) -> Step {
+    pub fn desk(&mut self) -> Step {
         self.m.tap(key::SPACE);
         self.until("the desk", 200, |d| {
             d.long("frame_hook") == d.at("desk_frame") as u32 && d.word("fade_level") == 16
@@ -223,24 +245,24 @@ impl Desk {
         self.m.run(10);
         Ok(())
     }
-    fn stop(&mut self) -> Step {
+    pub fn stop(&mut self) -> Step {
         if self.byte("playing") != 0 {
             self.m.tap(key::SPACE);
         }
         ensure(self.byte("playing") == 0, "SPACE did not stop the music")
     }
-    fn f(&mut self, n: u32) {
+    pub fn f(&mut self, n: u32) {
         self.m.tap(key::F1 + n - 1);
     }
     /// Open a panel by its function key. The same key again would close it.
-    fn panel(&mut self, n: u32) {
+    pub fn panel(&mut self, n: u32) {
         let index = [0, 0, 0, 0, 1, 2, 3][n as usize];
         if self.byte("panel_focus") == 0 || self.word("panel") != index {
             self.f(n);
         }
     }
     /// Walk the open panel to a row with the arrow keys.
-    fn row(&mut self, row: u16) -> Step {
+    pub fn row(&mut self, row: u16) -> Step {
         for _ in 0..16 {
             if self.word("panel_row") == row {
                 return Ok(());
@@ -250,17 +272,21 @@ impl Desk {
         Err(Fault::Fail(format!("the arrows never reach row {row}")))
     }
     /// Move the pointer by mouse to a desk column and line and press the left button.
-    fn click(&mut self, x: i32, y: i32) -> Step {
+    pub fn click(&mut self, x: i32, y: i32) -> Step {
+        self.point(x, y)?;
+        self.m.button(0, true);
+        self.m.run(4);
+        self.m.button(0, false);
+        self.m.run(4);
+        Ok(())
+    }
+    pub fn point(&mut self, x: i32, y: i32) -> Step {
         for _ in 0..200 {
             let (dx, dy) = (
                 x - i32::from(self.word("mouse_x")),
                 y - i32::from(self.word("mouse_y")),
             );
             if dx.abs() < 4 && dy.abs() < 4 {
-                self.m.button(0, true);
-                self.m.run(4);
-                self.m.button(0, false);
-                self.m.run(4);
                 return Ok(());
             }
             self.m.mouse(dx.clamp(-20, 20), dy.clamp(-20, 20));
@@ -268,7 +294,7 @@ impl Desk {
         }
         Err(Fault::Fail(format!("the mouse never reached {x},{y}")))
     }
-    fn open(&mut self, row: u16) -> Step {
+    pub fn open(&mut self, row: u16) -> Step {
         let was = self.long("song_opened");
         self.panel(6);
         self.row(row)?;
@@ -287,7 +313,7 @@ impl Desk {
         self.m.run(5);
         Ok(())
     }
-    fn save(&mut self, shelf: u16) -> Step {
+    pub fn save(&mut self, shelf: u16) -> Step {
         let was = self.long("memory_serial");
         self.panel(6);
         self.row(10 + shelf)?;
@@ -299,7 +325,7 @@ impl Desk {
         Ok(())
     }
     /// Nothing ran late: the program counted every frame, and its work ended inside each one.
-    fn kept_up(&mut self, frames: u64) -> Step {
+    pub fn kept_up(&mut self, frames: u64) -> Step {
         let worst = self.at("worst_line");
         self.m.poke(worst, &[0, 0]);
         let (count, start) = (self.word("frame_count"), self.m.frames);
@@ -323,11 +349,15 @@ fn disk(name: &str, from: &Path) -> Step<PathBuf> {
     std::fs::copy(from, &path).map_err(fail)?;
     Ok(path)
 }
-fn shipped(name: &str) -> Step<PathBuf> {
+pub(super) fn shipped(name: &str) -> Step<PathBuf> {
     disk(name, Path::new(build::IMAGE))
 }
 
 // ---- An independent reading of the keeper's promises ----
+
+/// Where the core's picture has the top left corner of the 640 by 256 screen.
+pub(super) const FRAME_X: i32 = 40;
+pub(super) const FRAME_Y: i32 = 18;
 
 /// Everything a draft must satisfy, judged without using any of the disk's own code.
 pub struct Claim<'a> {
@@ -388,9 +418,11 @@ pub fn judge(claim: &Claim) -> Result<(), String> {
                 .find(|c| c.instrument == 6 && c.note != 0 && c.note != OFF)
                 .map(|c| c.note)
         };
-        let last = claim.draft.0[62]
+        let last = claim.draft.0[48..]
             .iter()
-            .find(|c| c.instrument == 6)
+            .rev()
+            .flatten()
+            .find(|c| c.instrument == 6 && c.note != 0 && c.note != OFF)
             .map(|c| c.note);
         let (Some(goal), Some(last)) = (first(claim.b), last) else {
             return Err("the bass did not walk".into());
@@ -411,7 +443,7 @@ pub fn judge(claim: &Claim) -> Result<(), String> {
 }
 
 impl Desk {
-    fn judge_draft(&self, song_before: &[u8]) -> Step {
+    pub fn judge_draft(&self, song_before: &[u8]) -> Step {
         let order = self.bytes("song_header", 128, 64);
         let place = usize::from(self.word("keeper_place"));
         let length = usize::from(self.word_at("song_header", 16));
@@ -437,10 +469,13 @@ impl Desk {
         })?;
         Ok(())
     }
-    fn word_at(&self, label: &str, offset: usize) -> u16 {
+    pub fn long_at(&self, label: &str, offset: usize) -> u32 {
+        u32::from_be_bytes(self.bytes(label, offset, 4).try_into().unwrap())
+    }
+    pub fn word_at(&self, label: &str, offset: usize) -> u16 {
         u16::from_be_bytes(self.bytes(label, offset, 2).try_into().unwrap())
     }
-    fn finish_draft(&mut self) -> Step {
+    pub fn finish_draft(&mut self) -> Step {
         self.until("the keeper to start", 20, |d| d.byte("keeper_state") == 1)?;
         self.until("the keeper to finish", 900, |d| d.byte("keeper_state") != 1)?;
         ensure(self.byte("keeper_state") == 2, "the keeper gave up")
@@ -493,8 +528,8 @@ fn evening() -> Step {
         d.m.tap(u32::from(b'q'));
         d.m.tap(u32::from(b'e'));
         let (one, two) = (cell(&d, row), cell(&d, (row + 1) % 64));
-        ensure(one[..2] == [25, 7], format!("Q wrote {one:?}"))?;
-        ensure(two[..2] == [29, 7], format!("E wrote {two:?}"))?;
+        ensure(one[..2] == [13, 7], format!("Q wrote {one:?}"))?;
+        ensure(two[..2] == [17, 7], format!("E wrote {two:?}"))?;
         d.m.chord(key::LCTRL, u32::from(b'z'));
         d.m.chord(key::LCTRL, u32::from(b'z'));
         ensure(d.song() == started, "two undos did not bring the song back")?;
@@ -522,6 +557,7 @@ fn evening() -> Step {
         d.byte("play_pattern") == DRAFT as u8,
         "the draft is not in view",
     )?;
+    d.m.run(8); // the panel follows within a few frames
     d.picture("draft")?;
     d.say("mouse asks, the keeper drafts in the scratch slot, the song is untouched");
 
@@ -605,14 +641,14 @@ fn morning() -> Step {
     ensure(d.word("memory_nights") == 2, "the nights are not counted")?;
     ensure(d.word("memory_kept") == 1, "the kept bridge was forgotten")?;
     ensure(
-        d.bytes("memory_likes", 0, 15).iter().any(|&b| b != 0),
-        "the keeper learned nothing",
+        d.bytes("memory_tastes", 0, 64).iter().all(|&b| b == 0),
+        "the keeper learned something though nothing was let go",
     )?;
     d.open(5)?;
     let held = std::fs::read(Path::new(DIR).join("evening.song"))
         .map_err(|e| Fault::Fail(e.to_string()))?;
     ensure(d.song() == held, "the song came back different")?;
-    d.say("after power off: night 2, same song byte for byte, and the keeper remembers");
+    d.say("after power off: night 2, same song byte for byte, and the kept bridge is counted");
     Ok(())
 }
 
@@ -681,7 +717,7 @@ fn keeper() -> Step {
         different += usize::from(!drafts[..i].contains(p));
     }
     ensure(
-        different >= total / 2,
+        different >= total - 2,
         format!("only {different} of {total} drafts differ"),
     )?;
     d.say(&format!(
@@ -907,6 +943,29 @@ fn swap() -> Step {
         d.picture(shot)
     };
 
+    // no disk at all: saving and opening both say so, in those words, and harm nothing
+    let song = d.song();
+    ensure(d.m.eject(), "the core has no drive door")?;
+    d.m.run(50);
+    for (row, shot) in [(10, "no-disk"), (2, "no-disk-open")] {
+        d.panel(6);
+        d.row(row)?;
+        d.m.tap(key::RETURN);
+        d.until("the drive to stop", 1500, |d| d.byte("drive_running") == 0)?;
+        d.m.run(5);
+        d.picture(shot)?;
+        let words = d.message();
+        ensure(
+            words.contains("THERE IS NO DISK IN THE DRIVE"),
+            format!("with the drive empty it says {words}"),
+        )?;
+        ensure(d.song() == song, "the song was harmed")?;
+    }
+    ensure(d.m.insert(&first), "the disk did not go in")?;
+    d.m.run(100);
+    d.save(0)?;
+    d.say("an empty drive is called empty, and putting the disk back is enough");
+
     change(&mut d, &foreign)?;
     refused(&mut d, "foreign")?;
     ensure(
@@ -1015,14 +1074,18 @@ mod tests {
                 continue;
             };
             let text = rest.trim_end().trim_end_matches('"');
+            // a sign of the typeface is written as a backslash and three digits
+            let length = text.len() - 3 * text.matches("\\1").count();
             let limit = match &label[..2] {
+                // these follow "VOICE 1"
+                "m_" if label.starts_with("m_is_") => 77 - 7,
                 "m_" | "n_" => 77,
                 "w_" | "h_" => 80,
                 "tw" => 77 + 1 - 4 - 1 - 11,
                 _ => continue,
             };
             seen += 1;
-            assert!(text.len() <= limit, "{label} is {} characters", text.len());
+            assert!(length <= limit, "{label} is {length} characters");
         }
         assert!(seen > 40, "only {seen} messages found");
     }

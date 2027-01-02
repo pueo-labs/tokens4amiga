@@ -4,6 +4,8 @@ pub mod art;
 pub mod build;
 #[cfg(target_os = "linux")]
 pub mod check;
+#[cfg(target_os = "linux")]
+pub mod desk;
 pub mod font;
 pub mod songs;
 pub mod synth;
